@@ -1,5 +1,6 @@
 export function setup(ctx) {
   let root=null, attachedId=null, attachedChat=null, modal=null, pending=null, current=null, disposed=false;
+  const resolutionCards=setupResolutionCards(ctx);
   const active = new Map();
   const unsub=[];
   const state=()=>ctx.composer.getState();
@@ -24,6 +25,7 @@ export function setup(ctx) {
   function detach(){if(root)ctx.dom.uninject(root);root=null;attachedId=null;attachedChat=null;}
   function refresh(){
     if(disposed)return;
+    resolutionCards.refresh();
     const s=state(), id=latest();
     if(root && (id!==attachedId || s.chatId!==attachedChat)) detach();
     if(!s.chatId||!id)return;
@@ -59,7 +61,7 @@ export function setup(ctx) {
   function open(chatId,messageId){
     if(pending||modal||!idle(chatId)||state().chatId!==chatId||latest()!==messageId)return;
     current={chatId,messageId,data:null,invalid:false};
-    modal=ctx.ui.showModal({title:'Lumi Action Resolver · v0.1.0',width:560,maxHeight:620});
+    modal=ctx.ui.showModal({title:'Lumi Action Resolver · v0.1.1',width:560,maxHeight:620});
     modal.onDismiss(()=>{modal=null;current=null;});
     request('inspect');
   }
@@ -99,5 +101,5 @@ export function setup(ctx) {
   }
   const timer=setInterval(()=>{try{refresh();}catch(e){/* Host remount; retry on next tick. */}},750);
   refresh();
-  return ()=>{disposed=true;clearInterval(timer);if(pending)clearTimeout(pending.timer);pending=null;for(const u of unsub)u();if(modal)modal.dismiss();detach();removeStyle();};
+  return ()=>{disposed=true;resolutionCards.dispose();clearInterval(timer);if(pending)clearTimeout(pending.timer);pending=null;for(const u of unsub)u();if(modal)modal.dismiss();detach();removeStyle();};
 }

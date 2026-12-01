@@ -1,11 +1,11 @@
 {
-  "version": "0.1.0",
+  "version": "0.1.1",
   "name": "Lumi Action Resolver",
   "identifier": "lumi_actionresolver",
   "author": "Thanatos",
   "github": "https://github.com/smeikle82/lumiverse-action-resolver",
   "homepage": "https://github.com/smeikle82/lumiverse-action-resolver",
-  "description": "Phase 1 proof of concept: manually inspect the latest message and safely insert or remove test action resolution JSON.",
+  "description": "Phase 1 integration preview with collapsible action resolution cards and safe test JSON modification.",
   "permissions": [
     "chats",
     "chat_mutation"

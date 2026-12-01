@@ -1,10 +1,10 @@
 # Lumi Action Resolver
 
-[![Version](https://img.shields.io/badge/version-0.1.0-blue)](CHANGELOG.md) [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![Version](https://img.shields.io/badge/version-0.1.1-blue)](CHANGELOG.md) [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
 An on-demand contextual action resolution extension for [Lumiverse](https://github.com/prolix-oc/Lumiverse) / Spindle, by **Thanatos**. Designed to introduce uncertainty into freeform AI roleplay without permanent character statistics or rigid tabletop rules.
 
-> **Development preview — v0.1.0:** This release tests the message integration foundation. It does not yet perform LLM analysis or random dice rolls. Use a disposable or forked chat and remove test blocks before resuming narrative generation.
+> **Development preview — v0.1.1:** This release tests the message integration foundation. It does not yet perform LLM analysis or random dice rolls. Use a disposable or forked chat and remove test blocks before resuming narrative generation.
 
 ## Installation
 
@@ -22,12 +22,13 @@ Prebuilt entry points in `dist/` are committed intentionally. No local build, np
 | Name | Lumi Action Resolver |
 | Identifier | `lumi_actionresolver` |
 | Author | Thanatos |
-| Version | 0.1.0 |
+| Version | 0.1.1 |
 | Permissions | `chats`, `chat_mutation` |
 
 ## Current functionality
 
 - A dice-themed **Resolve Actions** button on the latest message bubble.
+- Collapsed-by-default, theme-aware Action Resolution cards for user and assistant messages, including historical messages. Raw JSON remains stored in the transcript; only rendering changes.
 - Manual, host-themed modal with the stored message, actor, role and active swipe.
 - Insertion, replacement and removal of synthetic resolution blocks on user and assistant messages.
 - Authenticated user scoping, session-bound snapshots, stale message checks and duplicate-request protection.
@@ -45,7 +46,11 @@ Prebuilt entry points in `dist/` are committed intentionally. No local build, np
 7. Test swiping, message editing, new messages, chat switching, deletion, scrolling away and back, and reloading. Check that old snapshots cannot modify changed messages and inactive swipes remain intact.
 8. Verify that none of these operations starts Council or narrative generation. Remove all test blocks before continuing the RP.
 
-Example test fixture (not an actual resolution):
+### Presentation checks (v0.1.1)
+
+After inserting test A, the raw JSON should disappear from the rendered message and be replaced by an **Action Resolution** card. Expand it to see the actor, action and outcome. Replace with test B and confirm that the card updates; remove the block and confirm the card disappears. Repeat on user and assistant messages, scroll away and back, switch chats and reload. The tracker and ordinary narrative should remain unchanged.
+
+Example stored test fixture (not an actual resolution):
 
 ```xml
 <action_resolution>
@@ -68,6 +73,7 @@ The intended workflow separates contextual assessment by an LLM, programmatic ra
 | Milestone | Scope | Status |
 | --- | --- | --- |
 | v0.1.0 | Message-level button, modal and safe test JSON modification | Development preview |
+| v0.1.1 | Collapsible resolution presentation | Development preview |
 | v0.2.0 | Existing Lumiverse connection profiles, contextual retrieval and probability assessment | Planned |
 | v0.3.0 | Proportional four-tier resolution, user controls and persistent mechanical data | Planned |
 
@@ -79,7 +85,7 @@ A dedicated Council tool and historical resolution cleanup in Swipe Scrubber are
 
 ## Implementation and known limitations
 
-- Uses Spindle's documented message lookup, DOM injection and native modal APIs. The button is placed below the latest mounted bubble, not in a private action-bar selector. System messages may show a button, but the backend refuses to inspect or edit them.
+- Uses Spindle's documented message lookup, DOM injection, message tag interception and native modal APIs. The tag interceptor strips only the resolution tags from the visual presentation; underlying stored message text is unchanged. Older hosts without the interceptor API retain the raw JSON. Complete malformed blocks display an inspectable error card. The button is placed below the latest mounted bubble, not in a private action-bar selector. System messages may show a button, but the backend refuses to inspect or edit them.
 - Verifies chat ownership with the authenticated sender's user ID before reading or updating messages. Responses are routed to that user and frontend session when available.
 - Five-minute snapshot tickets cover exact text, active swipe, swipe variants/dates and session identity. Observed edit and generation events invalidate snapshots. Writes are serialized within the extension and read back after mutation.
 - Content-only updates rely on the host's documented active-swipe mirroring behavior. Only exact synthetic fixtures can be replaced or removed; real, malformed or ambiguous blocks are protected.
@@ -98,13 +104,14 @@ node --input-type=module --check < dist/frontend.js
 node --test tests/*.test.cjs
 ```
 
-The build copies the frontend source and concatenates the backend helpers with the backend entry. Commit updated `dist/` files whenever source changes. The 11 included tests use mocked Spindle APIs, not a live Lumiverse installation.
+The build concatenates the frontend presentation helper and frontend entry, and concatenates the backend helpers with the backend entry. Commit updated `dist/` files whenever source changes. The 16 included tests use mocked Spindle APIs, not a live Lumiverse installation.
 
 ## References
 
 - [Spindle manifest](https://github.com/prolix-oc/Lumiverse/blob/main/developer-docs/docs/getting-started/manifest.md)
 - [DOM helper](https://github.com/prolix-oc/Lumiverse/blob/main/developer-docs/docs/frontend-api/dom-helper.md)
 - [UI placement](https://github.com/prolix-oc/Lumiverse/blob/main/developer-docs/docs/frontend-api/ui-placement.md)
+- [Message tag interceptors](https://github.com/prolix-oc/Lumiverse/blob/main/developer-docs/docs/frontend-api/message-tags.md)
 - [Chat mutation](https://github.com/prolix-oc/Lumiverse/blob/main/developer-docs/docs/backend-api/chat-mutation.md)
 - [Frontend messaging](https://github.com/prolix-oc/Lumiverse/blob/main/developer-docs/docs/frontend-api/backend-communication.md)
 

@@ -1,4 +1,6 @@
 // blocks.js is prepended by build.cjs; backend runs in Spindle's injected scope.
+// Prevent raw tag flashes on hosts supporting the readiness declaration.
+try { spindle.frontendCapabilities?.declare?.('message_tag_interceptor'); } catch (_) { /* older host: frontend registration still attempted */ }
 const busy = new Set();
 const generations = new Map();
 const sessions = new Map();
@@ -81,4 +83,4 @@ spindle.onFrontendMessage(async (p, userId, frontendSessionId) => {
     reply(result);
   } finally { busy.delete(lock); }
 });
-spindle.log.info('[Lumi Action Resolver] v0.1.0 loaded (test blocks only).');
+spindle.log.info('[Lumi Action Resolver] v0.1.1 loaded (test blocks only).');
