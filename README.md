@@ -17,7 +17,7 @@ Install or update from https://github.com/smeikle82/lumiverse-action-resolver in
 5. Click **Roll selected actions**. The backend rolls independently of the LLM and appends only the resolved actor, action and outcome to the originating message.
 6. Reopen the modal to inspect stored odds, rolls, individual reroll history, reroll or remove a resolution while the message remains latest. Start normal generation manually when ready.
 
-Analysis is read-only; rolls and explicit removal are the only normal transcript mutations. No automatic analysis or narrative generation. Historical cards remain visible and collapsed by default. The latest-message modal is the only place to manage outcomes. Legacy Phase 1 test fixtures can still be removed using a dedicated cleanup button.
+Analysis is read-only; rolls and explicit removal are the only normal transcript mutations. No automatic analysis or narrative generation. Resolution cards are collapsed by default and remain visible until their blocks are removed. The latest-message modal is the only place to manage outcomes. Legacy Phase 1 test fixtures can still be removed using a dedicated cleanup button.
 
 ## Historical cleanup (v0.3.1)
 
@@ -56,7 +56,244 @@ Canonical transcript format:
 
 A tag interceptor hides raw JSON from rendered chat and displays a collapsible outcome card. Stored content remains available for future narrative/Council use. The backend keeps assessed and effective probabilities, reason, numerical roll, exceptional frequency and history in per-user extension storage, scoped to chat/message and swipe. Before writing it stages a matching record and rechecks the message snapshot; a record is usable only if it matches the exact current transcript and swipe. If a block is removed by another extension, it is never automatically recreated. A valid block without matching records is protected; no odds/history are fabricated. Editing the underlying message or changing swipe identity can also make a record unmatched. Old inactive swipe versions remain stored. Removing a resolution removes its active record, including its history.
 
-The host API is not atomic compare-and-swap; simultaneous external edits during a save remain a possible race. Avoid editing or generating while saving. On an uncertain acknowledgment, reopen and inspect the transcript instead of retrying blindly. No independent Council tool or Swipe Scrubber modifications are included.
+The host API is not atomic compare-and-swap; simultaneous external edits during a save remain a possible race. Avoid editing or generating while saving. On an uncertain acknowledgment, reopen and inspect the transcript instead of retrying blindly. The recommended Council tool and preset integration are documented below. No Swipe Scrubber modifications are required.
+
+## Council and preset integration (recommended)
+
+Lumi Action Resolver determines **what succeeds or fails**, not how those results play out in the story. For a more reliable narrative handoff, pair it with a custom Loom Tool assigned to a Council member and a dedicated prompt block in your generation preset.
+
+This setup works independently of any particular content pack, Lumia persona, preset, narrative style, or model provider. The Council tool and preset block are configured manually; installing the extension does not install them. Council is optional for rolling and storing outcomes, but recommended for interpreting them during narrative generation.
+
+| Component | Responsibility |
+|---|---|
+| Lumi Action Resolver | Assess attempted actions, roll, and store authoritative mechanical results. |
+| Action Resolution Interpreter (Council) | Identify required results and suggest three possible additional consequences for exceptional outcomes. |
+| Main narrative LLM (preset) | Honor the mechanical results and choose how to incorporate them into the story. |
+
+### Step 1 — Create the custom Council tool
+
+In Lumiverse, open a content pack you can edit (or create your own) and add a custom Loom Tool. Copy the following values into the corresponding fields.
+
+**Tool Name**
+
+```text
+action_resolution_interpreter
+```
+
+**Display Name**
+
+```text
+Action Resolution Interpreter
+```
+
+**Description**
+
+```text
+Interprets mechanical outcomes from Lumi Action Resolver, identifies required action results, and suggests contextually plausible additional consequences for exceptional outcomes without directing or writing the narrative.
+```
+
+**Prompt**
+
+```markdown
+# Objective
+
+Interpret the mechanical outcomes contained within the <action_resolution> block in the current chat context. Provide concise contextual guidance for the main narrative LLM without assuming narrative control.
+
+# Input
+
+The action resolution block contains one or more actions, each specifying:
+- actor: The character attempting the action.
+- action: The attempted action and its intended objective.
+- outcome: The authoritative mechanical result.
+
+Analyze every action within the block whose outcome has not yet been incorporated into the narrative.
+
+# Outcome Interpretation
+
+- yes: The attempted action succeeds as intended.
+- yes_and: The attempted action succeeds and produces an additional favorable consequence.
+- no: The attempted action fails to achieve its intended objective.
+- no_and: The attempted action fails and produces an additional unfavorable consequence.
+
+Mechanical outcomes are authoritative. Do not reassess probabilities, reroll outcomes, invalidate results, or reinterpret success as failure or failure as success.
+
+# Exceptional Outcomes
+
+For each yes_and or no_and outcome, provide exactly three distinct potential additional consequences.
+
+Each potential consequence must:
+- Be causally related to the attempted action.
+- Be plausible within the established scene, environment, character capabilities, and circumstances.
+- Be proportionate to the action and its stakes.
+- Preserve established facts, characterization, and character agency.
+- Remain compatible with other resolved actions.
+
+The three consequences are independent alternatives, not cumulative events or established facts.
+
+Do not rank the alternatives, select a preferred consequence, or dictate which alternative the main LLM must incorporate.
+
+The main LLM may select one of the suggested consequences or develop an equally appropriate alternative, provided the exceptional nature of the mechanical outcome is preserved.
+
+For ordinary yes or no outcomes, confirm the required result without manufacturing additional benefits or complications.
+
+# Combined Resolution
+
+When multiple actions are present, evaluate their outcomes collectively.
+
+Identify any meaningful interactions, dependencies, or apparent conflicts between the outcomes. Provide concise guidance on how they can coexist without invalidating any mechanical result.
+
+Success in one action does not negate failure in another.
+
+# Narrative Boundaries
+
+You are an analytical advisor, not a narrator.
+
+- Do not write narrative prose, dialogue, or character responses.
+- Do not establish new canonical events.
+- Do not dictate voluntary character decisions or reactions.
+- Do not introduce unrelated plot developments.
+- Do not steer outcomes toward a preferred narrative trajectory.
+- Do not repeat consequences already incorporated into the narrative.
+
+Distinguish required mechanical results from optional narrative possibilities.
+
+The main narrative LLM retains creative authority over how the outcomes manifest within the story.
+
+# Output Fields
+
+required_outcomes:
+List each unresolved action, its actor, mechanical outcome, and required result.
+
+exceptional_consequences:
+For every yes_and or no_and outcome, list exactly three concise, distinct potential additional consequences, clearly associated with the relevant action.
+
+resolution_interactions:
+Identify meaningful interactions or constraints between multiple resolved actions. Omit unnecessary commentary.
+
+If no valid action resolution block exists, or all contained outcomes have already been incorporated into the narrative, return "None" in all fields.
+
+Keep all output concise, analytical, and directly relevant to the resolved actions.
+```
+
+**Structured Fields / Input Schema**
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "required_outcomes": {
+      "type": "string",
+      "description": "Actor, action, mechanical outcome, and required result for each unresolved action."
+    },
+    "exceptional_consequences": {
+      "type": "string",
+      "description": "Exactly three distinct alternative additional consequences for each yes_and or no_and outcome, grouped by action. None for ordinary outcomes."
+    },
+    "resolution_interactions": {
+      "type": "string",
+      "description": "Relevant interactions and compatibility constraints between resolved actions. None if no meaningful interactions exist."
+    }
+  },
+  "required": [
+    "required_outcomes",
+    "exceptional_consequences",
+    "resolution_interactions"
+  ],
+  "additionalProperties": false
+}
+```
+
+If your Lumiverse editor uses individual structured fields rather than a raw JSON schema, create the three fields above as required strings with the corresponding descriptions.
+
+**Result Variable**
+
+```text
+action_resolution_guidance
+```
+
+**Additional tool settings**
+
+| Setting | Value |
+|---|---|
+| Store in Deliberation | Disabled |
+| Author (optional) | Thanatos |
+| Version (if available) | 1.0.0 |
+
+Save the tool. Keep the result variable identical to the one referenced in the preset block below.
+
+### Step 2 — Assign the tool to your Council
+
+Enable Council, configure a working sidecar connection, and assign **Action Resolution Interpreter** to one participating Council member. You can use an existing member; no dedicated Lumia or additional content pack is required.
+
+| Setting | Recommended value |
+|---|---|
+| Assigned member's Chance | 100% |
+| Historical Deliberations (for this tool) | 0 |
+| Exclude Latest User Message from Sidecar | Disabled |
+| Store in Deliberation (for this tool) | Disabled |
+
+The member must participate whenever new outcomes need interpretation. Do not exclude the latest user message: that message can contain the resolver block. Retaining old deliberations could reintroduce guidance that no longer applies after historical cleanup.
+
+Store in Deliberation is disabled intentionally because the next step retrieves this specific result directly. Other Council tools can continue using your normal deliberation configuration.
+
+### Step 3 — Add the Loom preset instructions
+
+Edit whichever preset you normally use for narrative generation. Add a new enabled prompt block in its Loom Council area, or the equivalent Council-result section of your preset that runs after Council and is included in the main model's assembled prompt.
+
+Suggested block name: **Action Resolution Enforcement**.
+
+Copy this prompt into the block:
+
+```markdown
+# Action Resolution
+
+The following Action Resolution Interpreter output contains authoritative mechanical results and contextual consequence suggestions:
+
+<action_resolution_guidance>
+{{loomCouncilResult::action_resolution_guidance}}
+</action_resolution_guidance>
+
+## Enforcement
+
+- required_outcomes: Mandatory. Honor every specified mechanical result without reversal, mitigation that invalidates the outcome, or reinterpretation.
+- exceptional_consequences: Advisory alternatives. For each exceptional outcome, incorporate one suggested additional consequence or develop an equally plausible alternative. Do not treat the suggestions as cumulative events.
+- resolution_interactions: Consider these findings when incorporating multiple outcomes into a coherent narrative.
+
+Mechanical outcomes are binding. Narrative execution remains your responsibility.
+
+Preserve established characterization, character agency, perspective, and scene continuity when incorporating outcomes.
+
+Do not resolve previously incorporated outcomes again. Do not expose dice mechanics, Council deliberations, or resolution metadata in narrative prose.
+
+If no actionable resolution guidance exists, continue normal narrative generation.
+```
+
+Save the preset and ensure the block is enabled for the generation modes in which you want to use action resolution. Its exact placement, role, and ordering depend on your preset; the important requirement is that the macro resolves after the Council tool runs and that the resulting guidance reaches the main LLM. No specific preset, POV, reply length, or writing style is required.
+
+The macro retrieves only this tool's output, so your existing general Council instructions can remain advisory. The raw mechanical results are binding; the suggested consequences are not. Avoid adding this same tool's result to both general Council deliberation and the dedicated block.
+
+### Step 4 — Test the complete workflow
+
+1. In a disposable chat, submit an attempted action without starting generation, or resolve an action on the latest AI message.
+2. Click **Resolve Actions**, analyze, select and roll an action.
+3. Verify the resolution card appears on the originating message.
+4. Start narrative generation manually with your configured Council and preset enabled.
+5. Inspect the Council result and the assembled main prompt if necessary. Verify that the mechanical outcome is honored, that an exceptional result has one appropriate additional consequence, and that the narrative does not mention dice or Council metadata.
+6. Continue the story and verify that already incorporated outcomes are not repeated. Resolve another action on a newer message and verify that the older resolution block is retired.
+
+For example, if an attempt to open a jammed door receives `no_and`, the required result is failure to open the door. The Council might suggest noise attracting attention, damage to the handle, or a strained wrist. The main model chooses one contextually appropriate complication or develops its own. None of the three suggestions is automatically a story fact.
+
+**Troubleshooting**
+
+| Symptom | Check |
+|---|---|
+| No Council guidance | Council enabled, assigned member participating, sidecar available, latest user message included, and the stored resolution visible in sidecar context. |
+| Macro empty or unresolved | Result variable spelling, successful tool execution, and placement of the preset block after Council output is available. |
+| Duplicate guidance | Disable Store in Deliberation for this tool when retrieving it directly through the macro. |
+| Old outcomes repeated | Set this tool's historical retention to 0; check whether a newer resolution has retired the old block and whether the Council recognizes already incorporated results. |
+| Main model ignores a roll | Confirm the enforcement block is active, its guidance is present in the assembled prompt, and other preset instructions do not contradict mechanical outcome authority. |
+
+For general configuration help, see the [Lumiverse Council tools guide](https://lumiverse.chat/guides/council/council-tools/), [Managing Packs guide](https://lumiverse.chat/guides/packs/managing-packs/), and [Macros Reference](https://lumiverse.chat/guides/presets/macros-reference/).
 
 ## Testing
 
@@ -71,4 +308,4 @@ node --input-type=module --check < dist/frontend.js
 node --test tests/*.test.cjs
 ```
 
-Tests use mocked Spindle APIs; live v0.3.0 behavior must be verified in Lumiverse. See the [Spindle developer docs](https://github.com/prolix-oc/Lumiverse/tree/main/developer-docs/docs). [MIT license](LICENSE).
+Tests use mocked Spindle APIs. Verify behavior in your own Lumiverse installation after updating. See the [Spindle developer docs](https://github.com/prolix-oc/Lumiverse/tree/main/developer-docs/docs). [MIT license](LICENSE).
