@@ -1,0 +1,5 @@
+const fs=require('node:fs'); const path=require('node:path'); const root=__dirname;
+const read=p=>fs.readFileSync(path.join(root,p),'utf8');
+fs.mkdirSync(path.join(root,'dist'),{recursive:true});
+fs.writeFileSync(path.join(root,'dist/backend.js'),read('src/blocks.js')+'\n'+read('src/backend.js'));
+fs.writeFileSync(path.join(root,'dist/frontend.js'),read('src/frontend.js'));

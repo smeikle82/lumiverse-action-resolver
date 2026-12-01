@@ -1,0 +1,27 @@
+# Dependencies and local build caches
+node_modules/
+.npm/
+.cache/
+coverage/
+*.tsbuildinfo
+
+# Local secrets and environment
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Logs, editor files, OS metadata
+*.log
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Local archives and temporary files
+*.zip
+*.tmp
+*.bak
+
+# dist/ is intentionally tracked: Spindle loads prebuilt entry points.
