@@ -43,20 +43,14 @@ export function setup(ctx) {
   function render(status){
     if(!modal||!current)return;
     const panel=element('div',undefined,'lar-modal');
-    panel.appendChild(element('p','v0.2.0 — contextual action assessment')); 
+    panel.appendChild(element('p','v0.3.0 — contextual action resolution')); 
     if(status)panel.appendChild(element('p',status,'lar-status'));
     const d=current.data;
     if(d){
       panel.appendChild(element('p',`${d.actor} · ${d.role} · swipe ${d.swipe+1}`));
       panel.appendChild(analysisUI.render());
-      const diagnostics=element('details');diagnostics.appendChild(element('summary','Message integration diagnostics (test fixtures only)'));
-      diagnostics.appendChild(element('pre',d.content,'lar-preview'));
-      diagnostics.appendChild(element('p',d.block==='test'?`Test block present (fixture ${d.variant.toUpperCase()}).`:d.block==='protected'?'Existing resolution is protected; this build will not alter it.':'No resolution block.'));
-      const bar=element('div',undefined,'lar-actions');
-      for(const [label,cmd] of [[d.block==='test'?'Replace with test A':'Insert test A','a'],['Replace with test B','b'],['Remove test block','remove']]){
-        const b=button(label,()=>request(cmd));b.disabled=Boolean(pending||current.invalid||d.block==='protected'||(cmd==='remove'&&d.block!=='test')||(cmd==='b'&&d.block!=='test'));bar.appendChild(b);
-      }
-      diagnostics.appendChild(bar);panel.appendChild(diagnostics);
+      if(d.block==='test')panel.appendChild(button('Remove legacy test block',()=>request('remove')));
+
     }
     const close=button(pending?'Close (request still running)':'Close',()=>modal?.dismiss());panel.appendChild(close);
     modal.root.replaceChildren(panel);
@@ -64,7 +58,7 @@ export function setup(ctx) {
   function open(chatId,messageId){
     if(pending||modal||!idle(chatId)||state().chatId!==chatId||latest()!==messageId)return;
     current={chatId,messageId,data:null,invalid:false};
-    modal=ctx.ui.showModal({title:'Lumi Action Resolver · v0.2.0',width:560,maxHeight:620});
+    modal=ctx.ui.showModal({title:'Lumi Action Resolver · v0.3.0',width:560,maxHeight:620});
     modal.onDismiss(()=>{analysisUI.close();modal=null;current=null;});
     request('inspect');
   }
@@ -98,7 +92,8 @@ export function setup(ctx) {
         // The host may deliver our own MESSAGE_EDITED event after the RPC acknowledgement.
         const m=e?.message;
         const sameAck=ev==='MESSAGE_EDITED' && m?.id===current.messageId && m.content===current.data?.content && (m.swipe_id??0)===current.data?.swipe;
-        if(!sameAck){current.invalid=true;render('Chat changed. Close and reopen the resolver.');}
+        const ownWrite=analysisUI.isWriting()&&ev==='MESSAGE_EDITED'&&m?.id===current.messageId;
+        if(!sameAck&&!ownWrite){current.invalid=true;render('Chat changed. Close and reopen the resolver.');}
       }
       refresh();
     }));

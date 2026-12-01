@@ -1,70 +1,64 @@
 # Lumi Action Resolver
 
-[![Version](https://img.shields.io/badge/version-0.2.0-blue)](CHANGELOG.md) [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![Version](https://img.shields.io/badge/version-0.3.0-blue)](CHANGELOG.md) [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
-An on-demand contextual action resolution extension for [Lumiverse](https://github.com/prolix-oc/Lumiverse) / Spindle, by **Thanatos**.
+An independent, on-demand contextual action resolution extension for [Lumiverse](https://github.com/prolix-oc/Lumiverse) / Spindle, by **Thanatos**. Introduces uncertainty into freeform AI roleplay without permanent character stats or rigid tabletop rules.
 
-**v0.2.0 — Contextual analysis preview.** Uses existing connection profiles to assess uncertain actions. No actual dice rolls, outcome persistence, Council tool or Swipe Scrubber changes yet. Analysis does not write to chat or trigger normal narrative generation. Provider calls may incur costs.
+## Installation
 
-## Installation and first use
+Install or update from https://github.com/smeikle82/lumiverse-action-resolver in Spindle. Prebuilt `dist/` files are committed. Grant the existing permissions: `chats`, `chat_mutation`, `generation`, `characters`, `personas`, `world_books`. No new permissions or API credentials are needed when upgrading from v0.2.0.
 
-Install or update from https://github.com/smeikle82/lumiverse-action-resolver in the Spindle extension manager. Grant the new permissions (`generation`, `characters`, `personas`, `world_books`) in addition to `chats` and `chat_mutation`. Restart the backend and reload the frontend if needed.
+## Workflow
 
-1. Open a saved chat and click **Resolve Actions** on the latest message.
-2. Expand **Analysis settings**. Choose an existing connection profile and save.
-3. Click **Analyze actions**. Inspect the candidates, probabilities, explanations and context summary.
-4. Check or uncheck actions. Selection is local to this preview; actual rolling is not implemented.
-5. Close the modal to discard the preview, or analyze again. Close and reopen after editing or swiping.
+1. Submit a user message without generation (e.g. [Lumi Send-Button](https://github.com/smeikle82/lumi-sendbutton)), or use the latest AI message.
+2. Click **Resolve Actions**. Choose an existing connection profile in **Analysis & dice settings** and save.
+3. Click **Analyze actions**. Inspect candidates, odds, reasoning and context summary.
+4. Select actions and optionally change each effective success probability. Add a missed attempted action using **Add missed action**; it will be assessed against the same context.
+5. Click **Roll selected actions**. The backend rolls independently of the LLM and appends only the resolved actor, action and outcome to the originating message.
+6. Reopen the modal to inspect stored odds, rolls, individual reroll history, reroll or remove a resolution while the message remains latest. Start normal generation manually when ready.
 
-The default context depth is two messages including the target (configurable 2–20). Provider timeout defaults to 120 seconds (30–300). Settings are stored per authenticated user. No API keys or endpoints are separately configured.
+Analysis is read-only; rolls and explicit removal are the only normal transcript mutations. No automatic analysis or narrative generation. Historical cards remain visible and collapsed by default. The latest-message modal is the only place to manage outcomes. Legacy Phase 1 test fixtures can still be removed using a dedicated cleanup button.
 
-## Context and assessment
+## Probability mechanics
 
-The backend retrieves the active/default persona, primary character and group roster cards plus recent assistant speaker IDs. The model determines scene involvement from the text and trackers; roster membership does not imply presence. Only description, personality and scenario fields are sent for character cards. Raw recent message text includes existing tracker and resolution blocks; no new tracker generation is performed.
+For effective success percentage P and exceptional frequency E expressed as a fraction:
 
-Activated World Info is retrieved via `world_books.getActivated()` followed by scoped entry reads. This re-evaluates activation against host chat history and uses stored entry text, not necessarily the exact macro-expanded entries from the previous generation. Unavailable lore is reported in the context summary. The rest of the chat history is not sent to the analysis model.
+| Outcome | Probability |
+|---|---|
+| Yes, and | P × E |
+| Yes | P × (1 − E) |
+| No | (100 − P) × (1 − E) |
+| No, and | (100 − P) × E |
 
-The selected profile is passed to `generate.quiet()` with the authenticated user ID; provider/model and host-resolved reasoning/preset sampler behavior are inherited rather than independently overridden. Normal prompt assembly and Council are bypassed.
+The default E is 10%; configurable from 0–50%. The backend samples Math.random() on a continuous 0–100 scale (upper bound excluded), preserving fractional thresholds. The LLM does not roll or choose an outcome. This is non-cryptographic randomness suitable for roleplay. Overrides allow 0–100%, including guaranteed success/failure. Rerolls preserve assessed odds and use the chosen effective odds and current saved exceptional-frequency setting.
 
-The model is instructed to identify only attempted, unresolved, uncertain actions from the target; ignore routine actions unless context makes them challenging, exclude resolved or hypothetical actions, favor later conflicting actions, and avoid inventing consequences. It returns actor, action, numeric probability and brief contextual justification. The backend validates the JSON, requires probabilities strictly between 0 and 100, and rejects exact duplicates. Semantic eligibility and conflict filtering remain model judgments.
+## Context
 
-## Existing presentation and diagnostics
+Default: two recent messages including the target (configurable 2–20), active/default persona, primary character/group roster and recent speaker cards, embedded trackers and currently activated World Info. The model identifies actual participants from scene context; roster membership is not evidence of presence. Uses `generate.quiet()` with the selected profile and authenticated user ID, without narrative prompt assembly or Council. Provider timeout defaults to 120 seconds (30–300). World Info activation is a fresh host evaluation; stored lore may contain unresolved macros. The model filters routine, already resolved, hypothetical, conflicting or dependent actions; semantic judgments remain model-dependent.
 
-The collapsible resolution cards from v0.1.1 are retained. The canonical stored format is unchanged:
+## Storage and rendering
+
+Canonical transcript format:
 
 ```xml
 <action_resolution>
-{"actions":[{"actor":"Example","action":"Open the jammed door","outcome":"yes_and"}]}
+{
+  "actions": [
+    {"actor":"Example","action":"Open the jammed door","outcome":"yes_and"}
+  ]
+}
 </action_resolution>
 ```
 
-The original synthetic fixture controls are available under **Message integration diagnostics (test fixtures only)**. These explicitly write test blocks; use a disposable chat and remove them before continuing roleplay. Existing real or malformed blocks remain protected. Analysis itself is read-only.
+A tag interceptor hides raw JSON from rendered chat and displays a collapsible outcome card. Stored content remains available for future narrative/Council use. The backend keeps assessed and effective probabilities, reason, numerical roll, exceptional frequency and history in per-user extension storage, scoped to chat/message and swipe. Before writing it stages a matching record and rechecks the message snapshot; a record is usable only if it matches the exact current transcript and swipe. If a block is removed by another extension, it is never automatically recreated. A valid block without matching records is protected; no odds/history are fabricated. Editing the underlying message or changing swipe identity can also make a record unmatched. Old inactive swipe versions remain stored. Removing a resolution removes its active record, including its history.
 
-## Live acceptance checks
+The host API is not atomic compare-and-swap; simultaneous external edits during a save remain a possible race. Avoid editing or generating while saving. On an uncertain acknowledgment, reopen and inspect the transcript instead of retrying blindly. No independent Council tool or Swipe Scrubber modifications are included.
 
-- Install/update and grant permissions; confirm the backend loads.
-- Choose and save a profile, reopen the modal and confirm persistence.
-- Analyze both user and AI messages in a solo chat and a group chat.
-- Confirm context counts, persona, card names, tracker data and World Info look plausible.
-- Try routine, uncertain, completed and conflicting actions; verify contextual odds and explanations.
-- Confirm no narrative generation or message mutation from analysis.
-- Verify cancellation, no eligible actions, invalid provider responses and stale-message handling.
-- Confirm existing cards still display correctly and do not interfere with trackers.
+## Testing
 
-## Roadmap
+Try a disposable chat first. Check selected-only rolls, probability overrides, manual assessment, reroll history after reload, removal of one and all outcomes, swipe isolation, old cards, and that generation never starts automatically.
 
-| Milestone | Scope |
-|---|---|
-| v0.1.0 | Latest-message button and safe test JSON integration |
-| v0.1.1 | Collapsible historical resolution cards |
-| v0.2.0 | Contextual action assessment and selection |
-| v0.3.0 | Proportional four-tier outcomes, overrides, manual actions, rerolls, removal and persistent mechanical records |
-
-The four tiers remain `yes_and`, `yes`, `no`, `no_and`; exceptional outcomes will scale within each success/failure pool. Dedicated Council and Swipe Scrubber changes remain separate projects.
-
-## Build and tests
-
-Node.js 18+; no external packages required.
+Build with Node.js 18+ (no packages needed):
 
 ```sh
 node build.cjs
@@ -73,10 +67,4 @@ node --input-type=module --check < dist/frontend.js
 node --test tests/*.test.cjs
 ```
 
-Prebuilt `dist/` files are committed for direct installation. The 26 tests use mocked Spindle APIs; live provider and host compatibility must be verified in Lumiverse.
-
-## Limitations
-
-Analysis settings are accessible from the message modal. The group roster is retrieved as candidate cards, not a pre-filtered list of physically present characters. Persona/card and lore text may contain unresolved macros; no full narrative preset or chapter summaries are sent. Tracker data is drawn from the chosen recent message window. The context payload has a 500,000-character safety limit. Provider behavior and prompt adherence depend on the selected model. Message updates in diagnostic mode do not have atomic compare-and-swap protection.
-
-See [Spindle documentation](https://github.com/prolix-oc/Lumiverse/tree/main/developer-docs/docs) for API contracts. Independent extension, not an official Lumiverse release. [MIT license](LICENSE).
+Tests use mocked Spindle APIs; live v0.3.0 behavior must be verified in Lumiverse. See the [Spindle developer docs](https://github.com/prolix-oc/Lumiverse/tree/main/developer-docs/docs). [MIT license](LICENSE).

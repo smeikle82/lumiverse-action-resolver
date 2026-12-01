@@ -6,7 +6,7 @@ function harness(role='assistant') {
  const msg={id:'m2',role,name:'Example',index_in_chat:1,content:initial,swipe_id:1,swipes:['Inactive alternative',initial],swipe_dates:[1,2]};
  const older={id:'m1',role:'user',index_in_chat:0,content:'Earlier'};
  let messages=[older,msg];
- const spindle={on:(e,fn)=>events.set(e,fn),onFrontendMessage:fn=>handler=fn,log:{info(){},error(){}},sendToFrontend:(p,u,s)=>replies.push({p,u,s}),chats:{get:async(c,u)=>{lookups.push([c,u]);return u==='owner'&&c==='chat'?{id:c}:null;}},chat:{getMessages:async()=>structuredClone(messages),updateMessage:async(c,id,patch)=>{assert.equal(c,'chat');assert.equal(id,'m2');assert.deepEqual(Object.keys(patch),['content']);writes.push(patch.content);msg.content=patch.content;msg.swipes[msg.swipe_id]=patch.content;events.get('MESSAGE_EDITED')({chatId:c});}}};
+ const spindle={userStorage:{getJson:async(p,o)=>o.fallback},on:(e,fn)=>events.set(e,fn),onFrontendMessage:fn=>handler=fn,log:{info(){},error(){}},sendToFrontend:(p,u,s)=>replies.push({p,u,s}),chats:{get:async(c,u)=>{lookups.push([c,u]);return u==='owner'&&c==='chat'?{id:c}:null;}},chat:{getMessages:async()=>structuredClone(messages),updateMessage:async(c,id,patch)=>{assert.equal(c,'chat');assert.equal(id,'m2');assert.deepEqual(Object.keys(patch),['content']);writes.push(patch.content);msg.content=patch.content;msg.swipes[msg.swipe_id]=patch.content;events.get('MESSAGE_EDITED')({chatId:c});}}};
  vm.runInNewContext(code,{spindle});
  let counter=0;
  async function req(command,ticket,opts={}) {const p={type:'lar_request',requestId:`r${++counter}`,chatId:'chat',messageId:'m2',command,ticket,...opts};await handler(p,'owner','tab');return replies.at(-1).p;}

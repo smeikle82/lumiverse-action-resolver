@@ -1,11 +1,11 @@
 {
-  "version": "0.2.0",
+  "version": "0.3.0",
   "name": "Lumi Action Resolver",
   "identifier": "lumi_actionresolver",
   "author": "Thanatos",
   "github": "https://github.com/smeikle82/lumiverse-action-resolver",
   "homepage": "https://github.com/smeikle82/lumiverse-action-resolver",
-  "description": "Manual contextual action assessment using Lumiverse connection profiles; analysis preview with no dice rolls.",
+  "description": "Manual contextual action assessment, probability-based dice rolls, and collapsible resolution records.",
   "permissions": [
     "chats",
     "chat_mutation",

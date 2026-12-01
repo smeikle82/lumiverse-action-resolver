@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.3.0] - 2026-12-01
+
+- Add backend proportional four-tier random resolution and configurable exceptional frequency.
+- Add selected-action rolls, probability overrides, manual action assessment, reroll and removal.
+- Persist mechanical records and roll history in scoped user storage, with snapshot validation and staged writes.
+- Append canonical outcome-only JSON and retain collapsible cards.
+- Replace test controls with a legacy fixture cleanup button.
+- No new permissions or automatic generation. Live verification pending.
+
 ## [0.2.0] - 2026-11-30
 
 - Add manual contextual analysis using existing connection profiles and scoped quiet generation.

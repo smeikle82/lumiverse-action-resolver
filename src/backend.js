@@ -70,12 +70,12 @@ spindle.onFrontendMessage(async (p, userId, frontendSessionId) => {
       sessions.delete(scope);
       const actual = await getLatest(p.chatId,p.messageId,userId);
       if (actual.content !== updated || (actual.swipe_id ?? 0) !== (m.swipe_id ?? 0)) throw new Error('Saved state changed; inspect the message before retrying.');
-      const result = {ok:true, written:updated!==m.content, state:describe(actual,p.requestId)};
+      const result = {ok:true, written:updated!==m.content, state:await describeWithResolution(p.chatId,actual,p.requestId,userId)};
       bounded(sessions,scope,{ticket:p.requestId,snapshot:snapshot(actual),revision:revision(p.chatId),time:Date.now()});
       bounded(receipts,key,result,32); reply(result);
     } else {
       bounded(sessions,scope,{ticket:p.requestId,snapshot:snapshot(m),revision:beforeRevision,time:Date.now()});
-      reply({ok:true,state:describe(m,p.requestId)});
+      reply({ok:true,state:await describeWithResolution(p.chatId,m,p.requestId,userId)});
     }
   } catch(e) {
     sessions.delete(scope);
@@ -84,4 +84,4 @@ spindle.onFrontendMessage(async (p, userId, frontendSessionId) => {
     reply(result);
   } finally { busy.delete(lock); }
 });
-spindle.log.info('[Lumi Action Resolver] v0.2.0 loaded (analysis preview).');
+spindle.log.info('[Lumi Action Resolver] v0.3.0 loaded.');
