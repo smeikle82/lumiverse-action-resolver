@@ -1,6 +1,6 @@
 # Lumi Action Resolver
 
-[![Version](https://img.shields.io/badge/version-0.3.0-blue)](CHANGELOG.md) [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![Version](https://img.shields.io/badge/version-0.3.1-blue)](CHANGELOG.md) [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
 An independent, on-demand contextual action resolution extension for [Lumiverse](https://github.com/prolix-oc/Lumiverse) / Spindle, by **Thanatos**. Introduces uncertainty into freeform AI roleplay without permanent character stats or rigid tabletop rules.
 
@@ -18,6 +18,10 @@ Install or update from https://github.com/smeikle82/lumiverse-action-resolver in
 6. Reopen the modal to inspect stored odds, rolls, individual reroll history, reroll or remove a resolution while the message remains latest. Start normal generation manually when ready.
 
 Analysis is read-only; rolls and explicit removal are the only normal transcript mutations. No automatic analysis or narrative generation. Historical cards remain visible and collapsed by default. The latest-message modal is the only place to manage outcomes. Legacy Phase 1 test fixtures can still be removed using a dedicated cleanup button.
+
+## Historical cleanup (v0.3.1)
+
+A successful first roll on a new latest message retires older canonical resolution blocks from user and assistant messages, including inactive swipes of older messages. Opening, analysis, cancellation, adding actions to the same block, rerolling, and removing individual actions do not trigger cleanup. Current-message inactive swipes remain independent. If no subsequent nonempty assistant message follows an older active block, explicitly confirm replacement before any roll or write; this is a transcript heuristic, not proof of narrative incorporation. Malformed or noncanonical active blocks stop the operation; unrecognized inactive blocks are preserved with a warning. The new block is saved and verified before older messages are changed. Historical cleanup preserves text and swipe positions/dates and does not change mechanical record storage. If cleanup is interrupted, the new roll remains saved and the modal reports that older blocks may remain. The next first roll on a newer message attempts cleanup again. No Swipe Scrubber integration is required.
 
 ## Probability mechanics
 

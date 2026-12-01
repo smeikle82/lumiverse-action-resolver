@@ -1,6 +1,6 @@
 // Interactive assessment and resolution UI. All random draws and writes happen on the backend.
 function setupAnalysisUI(ctx,getCurrent,isCurrent,redraw){
-  let cfg=null,profiles=[],draft=null,pending=null,result=null,error='',notice='',selected=new Set(),overrides=new Map(),rerollOdds=new Map(),owner=null,disposed=false,manualActor='',manualAction='',settingsOpen=false;
+  let cfg=null,profiles=[],draft=null,pending=null,result=null,error='',notice='',selected=new Set(),overrides=new Map(),rerollOdds=new Map(),owner=null,disposed=false,manualActor='',manualAction='',settingsOpen=false,confirmation=null;
   const el=(tag,text,cls)=>{const e=ctx.dom.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e;};
   const btn=(text,fn,disabled=false)=>{const e=el('button',text,'lar-control');e.type='button';e.disabled=disabled;e.addEventListener('click',fn);return e;};
   const key=a=>JSON.stringify([a.actor,a.action]);
@@ -22,11 +22,11 @@ function setupAnalysisUI(ctx,getCurrent,isCurrent,redraw){
     .lar-roll-history {font-size:12px;overflow-wrap:anywhere;}
   `);
   function cancel(){if(isInference(pending?.command)){try{ctx.sendToBackend({type:'lar_analysis_request',command:'cancel',requestId:ctx.uuid.v4(),targetRequestId:pending.requestId});}catch(_){}}}
-  function close(){cancel();if(pending)clearTimeout(pending.timer);pending=null;owner=null;cfg=null;draft=null;profiles=[];result=null;error='';notice='';selected.clear();overrides.clear();rerollOdds.clear();manualActor=manualAction='';settingsOpen=false;}
+  function close(){cancel();if(pending)clearTimeout(pending.timer);pending=null;owner=null;cfg=null;draft=null;profiles=[];result=null;error='';notice='';selected.clear();overrides.clear();rerollOdds.clear();manualActor=manualAction='';settingsOpen=false;confirmation=null;}
   function send(command,extra={}){
     const c=getCurrent();if(disposed||pending||!c||!isCurrent()||c.invalid)return;
     const p={type:'lar_analysis_request',command,requestId:ctx.uuid.v4(),chatId:c.chatId,messageId:c.messageId,ticket:c.data?.ticket,...extra};
-    pending={...p,timer:null};error='';notice='';
+    pending={...p,timer:null};error='';notice='';confirmation=null;
     pending.timer=setTimeout(()=>{if(pending?.requestId!==p.requestId)return;cancel();pending=null;if(isWrite(command)){c.invalid=true;error='Save status unknown. Inspect the stored message before retrying.';}else error='No response from backend. Check the extension logs.';redraw();},isInference(command)?((cfg?.timeout||120)+45)*1000:30000);
     try{ctx.sendToBackend(p);}catch(e){clearTimeout(pending.timer);pending=null;if(isWrite(command))c.invalid=true;error=String(e);}
     if(command!=='settings')redraw();
@@ -41,8 +41,9 @@ function setupAnalysisUI(ctx,getCurrent,isCurrent,redraw){
   function receive(p){
     if(p?.type!=='lar_analysis_result')return false;
     if(!pending||p.requestId!==pending.requestId||p.chatId!==pending.chatId||p.messageId!==pending.messageId)return true;
-    clearTimeout(pending.timer);pending=null;
+    const request=pending;clearTimeout(pending.timer);pending=null;
     const c=getCurrent();if(!c||!isCurrent()||c.invalid){result=null;error='Message changed. Close and reopen the resolver.';redraw();return true;}
+    if(p.confirmationRequired&&request.command==='roll'){confirmation={selections:request.selections,count:p.pendingCount};error=p.error;redraw();return true;}
     if(!p.ok){error=p.error||'Request failed.';if(isWrite(p.command)){c.invalid=true;error+=(p.uncertain?' Check the stored message before retrying.':' Close and reopen the resolver.');}}
     else if(p.command==='settings'||p.command==='save_settings'){cfg={exceptionalFrequency:10,...p.settings};draft={...cfg};profiles=Array.isArray(p.profiles)?p.profiles:[];settingsOpen=!cfg.connectionId;if(p.command==='save_settings')notice='Settings saved.';}
     else if(isInference(p.command)){
@@ -50,7 +51,7 @@ function setupAnalysisUI(ctx,getCurrent,isCurrent,redraw){
       updateCandidates(p.actions,p.command==='manual');result.context=p.context;
       if(p.command==='manual'){notice=p.manualAdded?'Manual action assessed.':'No eligible action found for that request.';if(p.manualAdded)manualActor=manualAction='';}
     }else if(isWrite(p.command)){
-      c.data=p.state;updateCandidates(p.actions||[],true);rerollOdds.clear();notice=p.warning||'Resolution saved to the message.';
+      c.data=p.state;updateCandidates(p.actions||[],true);rerollOdds.clear();notice=p.warning||(p.cleaned?`Resolution saved. Removed ${p.cleaned} previous resolution block(s).`:'Resolution saved to the message.');
     }
     redraw();return true;
   }
@@ -66,6 +67,12 @@ function setupAnalysisUI(ctx,getCurrent,isCurrent,redraw){
     panel.appendChild(el('p','Analyze, choose and roll unresolved actions. No narrative generation is started.'));
     if(error)panel.appendChild(el('p',error,'lar-analysis-error'));
     if(notice)panel.appendChild(el('p',notice,'lar-status'));
+    if(confirmation){
+      const bar=el('div',undefined,'lar-roll-controls');
+      bar.appendChild(btn('Replace earlier results and roll',()=>send('roll',{selections:confirmation.selections,confirmReplace:true})));
+      bar.appendChild(btn('Keep earlier results (cancel)',()=>{confirmation=null;error='';redraw();}));
+      panel.appendChild(el('p','Confirm discarding the earlier unresolved results. No roll or cleanup has occurred yet.','lar-analysis-error'));panel.appendChild(bar);return panel;
+    }
     if(!cfg){panel.appendChild(el('p',pending?'Loading connection profiles…':'Settings unavailable.'));if(!pending)panel.appendChild(btn('Retry settings',()=>send('settings')));return panel;}
     const blocked=c.data.block==='protected'||c.data.block==='test';
     const details=el('details',undefined,'lar-analysis-settings');details.open=settingsOpen||!cfg.connectionId;details.addEventListener('toggle',()=>{settingsOpen=details.open;});details.appendChild(el('summary','Analysis & dice settings'));

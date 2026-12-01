@@ -84,4 +84,4 @@ spindle.onFrontendMessage(async (p, userId, frontendSessionId) => {
     reply(result);
   } finally { busy.delete(lock); }
 });
-spindle.log.info('[Lumi Action Resolver] v0.3.0 loaded.');
+spindle.log.info('[Lumi Action Resolver] v0.3.1 loaded.');

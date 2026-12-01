@@ -43,7 +43,7 @@ export function setup(ctx) {
   function render(status){
     if(!modal||!current)return;
     const panel=element('div',undefined,'lar-modal');
-    panel.appendChild(element('p','v0.3.0 — contextual action resolution')); 
+    panel.appendChild(element('p','v0.3.1 — contextual action resolution')); 
     if(status)panel.appendChild(element('p',status,'lar-status'));
     const d=current.data;
     if(d){
@@ -58,7 +58,7 @@ export function setup(ctx) {
   function open(chatId,messageId){
     if(pending||modal||!idle(chatId)||state().chatId!==chatId||latest()!==messageId)return;
     current={chatId,messageId,data:null,invalid:false};
-    modal=ctx.ui.showModal({title:'Lumi Action Resolver · v0.3.0',width:560,maxHeight:620});
+    modal=ctx.ui.showModal({title:'Lumi Action Resolver · v0.3.1',width:560,maxHeight:620});
     modal.onDismiss(()=>{analysisUI.close();modal=null;current=null;});
     request('inspect');
   }
@@ -92,8 +92,9 @@ export function setup(ctx) {
         // The host may deliver our own MESSAGE_EDITED event after the RPC acknowledgement.
         const m=e?.message;
         const sameAck=ev==='MESSAGE_EDITED' && m?.id===current.messageId && m.content===current.data?.content && (m.swipe_id??0)===current.data?.swipe;
-        const ownWrite=analysisUI.isWriting()&&ev==='MESSAGE_EDITED'&&m?.id===current.messageId;
-        if(!sameAck&&!ownWrite){current.invalid=true;render('Chat changed. Close and reopen the resolver.');}
+        const ownWrite=analysisUI.isWriting()&&['MESSAGE_EDITED','SWIPE_EDITED'].includes(ev);
+        const cleanupAck=['MESSAGE_EDITED','SWIPE_EDITED'].includes(ev)&&current.data?.cleanupIds?.includes(m?.id)&&typeof m?.content==='string'&&!/<\/?action_resolution\b/i.test(m.content);
+        if(!sameAck&&!ownWrite&&!cleanupAck){current.invalid=true;render('Chat changed. Close and reopen the resolver.');}
       }
       refresh();
     }));

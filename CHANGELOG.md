@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.1] - 2026-12-01
+
+- Retire older canonical action resolution blocks after a successful first roll on a new message, including older inactive swipes.
+- Require explicit replacement confirmation when earlier active results may be unincorporated.
+- Preserve current-message outcomes, narrative, trackers, swipe positions and dates; report interrupted cleanup.
+- No new permissions or dependency on Swipe Scrubber.
+
 ## [0.3.0] - 2026-12-01
 
 - Add backend proportional four-tier random resolution and configurable exceptional frequency.

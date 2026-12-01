@@ -190,7 +190,7 @@ async function handleRollOperation(p,userId,frontendSessionId,reply){
     checkResolutionSession(saved,p,m,rev);if(revision(p.chatId)!==rev)throw new Error('Chat changed while reading.');
     const state=await readResolutionRecord(p.chatId,m,userId);
     if(!state.owned)throw new Error('Existing resolution is protected. Remove the legacy test fixture or edit the unowned block manually.');
-    let records=state.records.slice(),candidates=(saved.candidates||[]).slice();
+    let records=state.records.slice(),candidates=(saved.candidates||[]).slice(),cleanupPlan=null;
     if(p.command==='roll'){
       if(!Array.isArray(p.selections)||!p.selections.length||p.selections.length>20)throw new Error('Select at least one action.');
       const ids=new Set(),keys=new Set(records.map(actionKey)),settings=await loadAnalysisSettings(userId);
@@ -198,6 +198,12 @@ async function handleRollOperation(p,userId,frontendSessionId,reply){
         if(!Number.isInteger(choice?.index)||ids.has(choice.index)||!probabilityOK(choice.probability))throw new Error('Invalid action selection or probability.');
         const a=candidates[choice.index];if(!a||keys.has(actionKey(a)))throw new Error('Action already resolved or unavailable.');
         ids.add(choice.index);keys.add(actionKey(a));
+      }
+      if(state.parts.kind==='none'){
+        const messages=await spindle.chat.getMessages(p.chatId);
+        checkResolutionSession(saved,p,latestMessage(messages,m.id),revision(p.chatId));ensureIdle(p.chatId);
+        cleanupPlan=planHistoricalCleanup(messages,m.id);
+        if(cleanupPlan.pending&&p.confirmReplace!==true){reply({ok:false,confirmationRequired:true,pendingCount:cleanupPlan.pending,error:'Earlier action outcomes may not have been incorporated into the narrative. Replacing them will remove their resolution blocks.'});return;}
       }
       for(const choice of p.selections){const a=candidates[choice.index],r=rollOutcome(choice.probability,settings.exceptionalFrequency);records.push({actor:a.actor,action:a.action,assessedProbability:a.probability,reason:a.reason,...r,history:[r]});}
       candidates=candidates.filter((_,i)=>!ids.has(i));
@@ -222,13 +228,64 @@ async function handleRollOperation(p,userId,frontendSessionId,reply){
     const actual=await getLatest(p.chatId,p.messageId,userId);
     if(actual.content!==updated||swipeKey(actual)!==swipeKey(m))throw new Error('Message changed during save; reopen and inspect the stored message.');
     let warning='';try{await spindle.userStorage.setJson(journal.path,journal.final,{userId});}catch(_){warning='Outcome saved; record cleanup failed. Reopening will recover matching staged records.';}
+    const cleanup=cleanupPlan?await applyHistoricalCleanup(p.chatId,actual,userId,cleanupPlan):{removed:0,cleanedIds:[],warning:''};
+    if(cleanup.warning)warning+=(warning?' ':'')+cleanup.warning;
     freshSession(scope,actual,p.requestId,revision(p.chatId),candidates);
-    const result={ok:true,state:{...describe(actual,p.requestId),block:records.length?'resolved':'none',records},actions:candidates,warning};
+    const result={ok:true,state:{...describe(actual,p.requestId),block:records.length?'resolved':'none',records,cleanupIds:cleanup.cleanedIds},actions:candidates,warning,cleaned:cleanup.removed};
     bounded(rollReceipts,key,result,32);reply(result);
   }catch(e){sessions.delete(scope);const result={ok:false,uncertain:writing||staged,error:String(e?.message||e)};if(staged||writing)bounded(rollReceipts,key,result,32);reply(result);}
   finally{busy.delete(lock);}
 }
 const rollReceipts=new Map();
+
+// Historical cleanup is planned before rolling and applied only after the new block is saved.
+function historicalResolutionText(text){
+  const parts=resolutionParts(text);
+  if(parts.kind==='none')return {text,removed:0};
+  if(parts.kind==='test')return {text:rewriteBlock(text,'remove'),removed:1};
+  if(parts.kind!=='real')return {text,removed:0,protected:true};
+  const actions=JSON.parse(parts.block.slice(OPEN.length,-CLOSE.length)).actions;
+  if(resolutionBlock(actions)!==parts.block)return {text,removed:0,protected:true};
+  return {text:parts.base,removed:1};
+}
+function planHistoricalCleanup(messages,targetId){
+  latestMessage(messages,targetId);
+  const ordered=messages.every(m=>Number.isFinite(m.index_in_chat))?[...messages].sort((a,b)=>a.index_in_chat-b.index_in_chat):messages;
+  const edits=[];let pending=0,protectedInactive=0;
+  for(let i=0;i<ordered.length-1;i++){
+    const m=ordered[i];if(!['user','assistant'].includes(m.role)||typeof m.content!=='string')continue;
+    const active=historicalResolutionText(m.content);
+    if(active.protected)throw new Error('An older active resolution block is malformed or not resolver-generated. Remove it manually before replacing it.');
+    const hasSwipes=Array.isArray(m.swipes)&&m.swipes.length>0;
+    if(hasSwipes&&(!Number.isInteger(m.swipe_id)||m.swipes[m.swipe_id]!==m.content||!m.swipes.every(s=>typeof s==='string')))throw new Error('An older message has inconsistent swipe data. Reopen the chat before rolling.');
+    let swipes,removed=active.removed;
+    if(hasSwipes){swipes=m.swipes.map((s,j)=>{if(j===m.swipe_id)return active.text;const r=historicalResolutionText(s);if(r.protected)protectedInactive++;removed+=r.removed;return r.text;});}
+    if(!removed)continue;
+    if(active.removed&&!ordered.slice(i+1).some(n=>n.role==='assistant'&&typeof n.content==='string'&&historicalResolutionText(n.content).text.trim()))pending++;
+    const patch=hasSwipes?{swipes}:{content:active.text};
+    const expected={...m,content:active.text,...(hasSwipes?{swipes}:{})};
+    edits.push({id:m.id,before:snapshot(m),after:snapshot(expected),patch,removed});
+  }
+  return {edits,pending,protectedInactive};
+}
+async function applyHistoricalCleanup(chatId,target,userId,plan){
+  let removed=0;const cleanedIds=[];let warning='';
+  for(const edit of plan.edits){
+    try{
+      const rev=revision(chatId);ensureIdle(chatId);
+      const messages=await spindle.chat.getMessages(chatId);ensureIdle(chatId);
+      if(revision(chatId)!==rev||snapshot(latestMessage(messages,target.id))!==snapshot(target))throw new Error('Chat or target changed.');
+      const old=messages.find(m=>m.id===edit.id);
+      if(!old||snapshot(old)!==edit.before)throw new Error('Older message changed.');
+      await spindle.chat.updateMessage(chatId,edit.id,edit.patch);
+      const actual=(await spindle.chat.getMessages(chatId)).find(m=>m.id===edit.id);
+      if(!actual||snapshot(actual)!==edit.after)throw new Error('Cleanup could not be verified.');
+      removed+=edit.removed;cleanedIds.push(edit.id);
+    }catch(e){warning='New resolution saved, but historical cleanup stopped: '+String(e?.message||e)+' Some older blocks may remain.';break;}
+  }
+  if(plan.protectedInactive)warning+=(warning?' ':'')+'Unrecognized inactive resolution blocks were preserved.';
+  return {removed,cleanedIds,warning};
+}
 
 // blocks.js is prepended by build.cjs; backend runs in Spindle's injected scope.
 // Prevent raw tag flashes on hosts supporting the readiness declaration.
@@ -316,4 +373,4 @@ spindle.onFrontendMessage(async (p, userId, frontendSessionId) => {
     reply(result);
   } finally { busy.delete(lock); }
 });
-spindle.log.info('[Lumi Action Resolver] v0.3.0 loaded.');
+spindle.log.info('[Lumi Action Resolver] v0.3.1 loaded.');
