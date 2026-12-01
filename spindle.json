@@ -1,14 +1,18 @@
 {
-  "version": "0.1.1",
+  "version": "0.2.0",
   "name": "Lumi Action Resolver",
   "identifier": "lumi_actionresolver",
   "author": "Thanatos",
   "github": "https://github.com/smeikle82/lumiverse-action-resolver",
   "homepage": "https://github.com/smeikle82/lumiverse-action-resolver",
-  "description": "Phase 1 integration preview with collapsible action resolution cards and safe test JSON modification.",
+  "description": "Manual contextual action assessment using Lumiverse connection profiles; analysis preview with no dice rolls.",
   "permissions": [
     "chats",
-    "chat_mutation"
+    "chat_mutation",
+    "generation",
+    "characters",
+    "personas",
+    "world_books"
   ],
   "entry_backend": "dist/backend.js",
   "entry_frontend": "dist/frontend.js"

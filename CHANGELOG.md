@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.2.0] - 2026-11-30
+
+- Add manual contextual analysis using existing connection profiles and scoped quiet generation.
+- Persist per-user profile, context depth and timeout settings.
+- Retrieve persona, group/character cards, recent messages, embedded trackers and activated World Info.
+- Validate structured candidate responses and display probabilities, explanations, context counts and selection controls.
+- Add cancellation and stale snapshot checks; no dice rolls or analysis-triggered chat writes.
+- Retain existing presentation and move synthetic fixture controls into diagnostics.
+- Add ten mocked analysis and UI tests. Live provider compatibility remains pending.
+
 ## [0.1.1] - 2026-11-30
 
 - Hide rendered resolution JSON using the native message tag interceptor without modifying stored content.

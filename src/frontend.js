@@ -1,6 +1,7 @@
 export function setup(ctx) {
   let root=null, attachedId=null, attachedChat=null, modal=null, pending=null, current=null, disposed=false;
   const resolutionCards=setupResolutionCards(ctx);
+  const analysisUI=setupAnalysisUI(ctx,()=>current,()=>matches(),()=>render());
   const active = new Map();
   const unsub=[];
   const state=()=>ctx.composer.getState();
@@ -42,18 +43,20 @@ export function setup(ctx) {
   function render(status){
     if(!modal||!current)return;
     const panel=element('div',undefined,'lar-modal');
-    panel.appendChild(element('p','Phase 1 test only — no LLM calls or real dice rolls. Use a disposable chat and remove the test block before generating.'));
+    panel.appendChild(element('p','v0.2.0 — contextual action assessment')); 
     if(status)panel.appendChild(element('p',status,'lar-status'));
     const d=current.data;
     if(d){
       panel.appendChild(element('p',`${d.actor} · ${d.role} · swipe ${d.swipe+1}`));
-      panel.appendChild(element('pre',d.content,'lar-preview'));
-      panel.appendChild(element('p',d.block==='test'?`Test block present (fixture ${d.variant.toUpperCase()}).`:d.block==='protected'?'Existing resolution is protected; this build will not alter it.':'No resolution block.'));
+      panel.appendChild(analysisUI.render());
+      const diagnostics=element('details');diagnostics.appendChild(element('summary','Message integration diagnostics (test fixtures only)'));
+      diagnostics.appendChild(element('pre',d.content,'lar-preview'));
+      diagnostics.appendChild(element('p',d.block==='test'?`Test block present (fixture ${d.variant.toUpperCase()}).`:d.block==='protected'?'Existing resolution is protected; this build will not alter it.':'No resolution block.'));
       const bar=element('div',undefined,'lar-actions');
       for(const [label,cmd] of [[d.block==='test'?'Replace with test A':'Insert test A','a'],['Replace with test B','b'],['Remove test block','remove']]){
         const b=button(label,()=>request(cmd));b.disabled=Boolean(pending||current.invalid||d.block==='protected'||(cmd==='remove'&&d.block!=='test')||(cmd==='b'&&d.block!=='test'));bar.appendChild(b);
       }
-      panel.appendChild(bar);
+      diagnostics.appendChild(bar);panel.appendChild(diagnostics);
     }
     const close=button(pending?'Close (request still running)':'Close',()=>modal?.dismiss());panel.appendChild(close);
     modal.root.replaceChildren(panel);
@@ -61,8 +64,8 @@ export function setup(ctx) {
   function open(chatId,messageId){
     if(pending||modal||!idle(chatId)||state().chatId!==chatId||latest()!==messageId)return;
     current={chatId,messageId,data:null,invalid:false};
-    modal=ctx.ui.showModal({title:'Lumi Action Resolver · v0.1.1',width:560,maxHeight:620});
-    modal.onDismiss(()=>{modal=null;current=null;});
+    modal=ctx.ui.showModal({title:'Lumi Action Resolver · v0.2.0',width:560,maxHeight:620});
+    modal.onDismiss(()=>{analysisUI.close();modal=null;current=null;});
     request('inspect');
   }
   function request(command){
@@ -75,6 +78,7 @@ export function setup(ctx) {
     try{ctx.sendToBackend(p);}catch(e){clearTimeout(pending.timer);pending=null;current.invalid=true;render(String(e));refresh();}
   }
   unsub.push(ctx.onBackendMessage(p=>{
+    if(analysisUI.receive(p))return;
     if(p?.type!=='lar_result'||!pending||p.requestId!==pending.requestId||p.chatId!==pending.chatId||p.messageId!==pending.messageId)return;
     const op=pending;clearTimeout(op.timer);pending=null;
     if(current&&current.chatId===p.chatId&&current.messageId===p.messageId){
@@ -101,5 +105,5 @@ export function setup(ctx) {
   }
   const timer=setInterval(()=>{try{refresh();}catch(e){/* Host remount; retry on next tick. */}},750);
   refresh();
-  return ()=>{disposed=true;resolutionCards.dispose();clearInterval(timer);if(pending)clearTimeout(pending.timer);pending=null;for(const u of unsub)u();if(modal)modal.dismiss();detach();removeStyle();};
+  return ()=>{disposed=true;analysisUI.dispose();resolutionCards.dispose();clearInterval(timer);if(pending)clearTimeout(pending.timer);pending=null;for(const u of unsub)u();if(modal)modal.dismiss();detach();removeStyle();};
 }

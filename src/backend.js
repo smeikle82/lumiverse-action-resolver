@@ -39,6 +39,7 @@ const describe = (m, ticket) => ({ ticket, messageId: m.id, role: m.role, actor:
   swipe: m.swipe_id ?? 0, content: m.content, block: inspectBlock(m.content).kind,
   variant: inspectBlock(m.content).variant || null });
 spindle.onFrontendMessage(async (p, userId, frontendSessionId) => {
+  if (p?.type === 'lar_analysis_request') return handleAnalysisRequest(p,userId,frontendSessionId);
   if (p?.type !== 'lar_request') return;
   if (typeof userId !== 'string' || !userId) { spindle.log.error('[Lumi Action Resolver] Missing authenticated userId; rejected.'); return; }
   const reply = data => spindle.sendToFrontend({type:'lar_result', requestId:p.requestId, chatId:p.chatId, messageId:p.messageId, ...data}, userId, frontendSessionId ? {frontendSessionId} : undefined);
@@ -83,4 +84,4 @@ spindle.onFrontendMessage(async (p, userId, frontendSessionId) => {
     reply(result);
   } finally { busy.delete(lock); }
 });
-spindle.log.info('[Lumi Action Resolver] v0.1.1 loaded (test blocks only).');
+spindle.log.info('[Lumi Action Resolver] v0.2.0 loaded (analysis preview).');
