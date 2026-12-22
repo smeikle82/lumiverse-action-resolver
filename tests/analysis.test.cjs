@@ -9,3 +9,23 @@ test('stale snapshot is rejected before provider call',async()=>{const h=harness
 test('edit during inference discards assessment',async()=>{const h=harness();const s=await h.req('inspect');h.setProvider(async()=>{h.events.get('MESSAGE_EDITED')({chatId:'chat'});return {content:valid};});const r=await h.req('analyze',{ticket:s.state.ticket});assert.equal(r.ok,false);assert.match(r.error,/changed/);});
 test('invalid provider JSON fails without a transcript write',async()=>{const h=harness('not json');const s=await h.req('inspect');const r=await h.req('analyze',{ticket:s.state.ticket});assert.equal(r.ok,false);assert.match(r.error,/valid JSON/);});
 test('cancellation aborts provider request and discards response',async()=>{const h=harness();const s=await h.req('inspect');let entered;const ready=new Promise(r=>entered=r);h.setProvider(p=>new Promise((resolve,reject)=>{entered();p.signal.addEventListener('abort',()=>reject(new Error('aborted')));}));const analysis=h.req('analyze',{requestId:'analysis',ticket:s.state.ticket});await ready;await h.req('cancel',{targetRequestId:'analysis'});const r=await analysis;assert.equal(r.ok,false);assert.match(r.error,/cancelled/);});
+
+test('analysis sends discovery-before-filtering instructions and preserves distinct related candidates',async()=>{
+  const actions=[{actor:'Mira',action:'Hold the jammed door in place',probability:75,reason:'The hinge is damaged.'},{actor:'Mira',action:'Lift the latch while holding the door',probability:55,reason:'The latch is obstructed.'}];
+  const h=harness(JSON.stringify({actions}));h.messages[2].content='Mira attempts to hold the jammed door in place while trying to lift the obstructed latch.';h.messages[2].swipes[0]=h.messages[2].content;const s=await h.req('inspect');const r=await h.req('analyze',{ticket:s.state.ticket});
+  assert.equal(r.ok,true);assert.equal(r.actions.length,2);
+  const prompt=h.calls.find(x=>x[0]==='quiet')[1].messages[0].content;
+  assert.ok(prompt.indexOf('1. DISCOVER')<prompt.indexOf('2. CHECK RESOLUTION'));
+  assert.ok(prompt.indexOf('2. CHECK RESOLUTION')<prompt.indexOf('3. CHECK RELEVANCE'));
+  assert.ok(prompt.includes('reasonably inferred from the text and established context'));
+  assert.ok(prompt.includes('even when related, sequential or dependent'));
+  assert.ok(prompt.includes('favor presenting the candidate for the user to select'));
+});
+test('manual assessment retains the targeted-action-only contract with the broader prompt',async()=>{
+  const h=harness();const s=await h.req('inspect');
+  const r=await h.req('manual',{ticket:s.state.ticket,manual:{actor:'Mira',action:'Open the jammed door'}});
+  assert.equal(r.ok,true);assert.equal(r.manualAdded,true);assert.equal(r.actions.length,1);
+  const call=h.calls.find(x=>x[0]==='quiet')[1];
+  assert.match(call.messages[0].content,/ONLY that action in the target context; do not enumerate or return other actions/);
+  assert.equal(JSON.parse(call.messages[1].content).manualAction.action,'Open the jammed door');
+});

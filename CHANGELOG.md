@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+- Discover explicit and reasonably inferred action attempts before filtering by resolution status and scene relevance.
+- Keep distinct meaningful unresolved objectives eligible even when related or dependent; favor grounded ambiguous candidates for user selection.
+- Preserve target-only assessment, manual assessment, response format and dice mechanics.
+
 ## [0.3.1] - 2026-12-01
 
 - Retire older canonical action resolution blocks after a successful first roll on a new message, including older inactive swipes.
