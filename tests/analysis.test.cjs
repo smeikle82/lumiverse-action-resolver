@@ -29,3 +29,16 @@ test('manual assessment retains the targeted-action-only contract with the broad
   assert.match(call.messages[0].content,/ONLY that action in the target context; do not enumerate or return other actions/);
   assert.equal(JSON.parse(call.messages[1].content).manualAction.action,'Open the jammed door');
 });
+
+test('analysis prompt supports grounded deliberate inaction and unresolved social effectiveness without deciding voluntary choices',async()=>{
+  const actions=[{actor:'Mira',action:'Remain silent to avoid drawing attention to the clue',probability:70,reason:'Speaking could reveal the clue, but the other participant is watching.'},{actor:'Mira',action:'Maintain a composed appearance to conceal observable signs of worry',probability:60,reason:'She has spoken calmly but may show visible tension.'}];
+  const h=harness(JSON.stringify({actions}));h.messages[2].content='Mira deliberately does not answer the question, hoping to avoid drawing attention to the clue. She speaks calmly about another topic to hide her worry while the visitor watches.';h.messages[2].swipes[0]=h.messages[2].content;
+  const s=await h.req('inspect');const r=await h.req('analyze',{ticket:s.state.ticket});
+  assert.equal(r.ok,true);assert.equal(r.actions.length,2);
+  const prompt=h.calls.find(x=>x[0]==='quiet')[1].messages[0].content;
+  assert.match(prompt,/Include deliberate inaction/);
+  assert.match(prompt,/Do not infer intent from ordinary absence of activity or an unanswered stimulus alone/);
+  assert.match(prompt,/A completed performance is not proof that its intended effect was achieved/);
+  assert.match(prompt,/Do not reject a grounded social attempt merely because its later consequences involve someone else's decisions/);
+  assert.match(prompt,/without dictating another participant's private thoughts, consent, agreement or other voluntary choice/);
+});

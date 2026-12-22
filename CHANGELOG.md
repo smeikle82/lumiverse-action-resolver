@@ -4,6 +4,8 @@
 
 - Discover explicit and reasonably inferred action attempts before filtering by resolution status and scene relevance.
 - Keep distinct meaningful unresolved objectives eligible even when related or dependent; favor grounded ambiguous candidates for user selection.
+- Recognize deliberate inaction and purposeful omissions as potential attempts when their relevance and objectives are grounded.
+- Assess the unresolved effectiveness of social and psychological attempts independently of completed execution, without deciding another character's voluntary response.
 - Preserve target-only assessment, manual assessment, response format and dice mechanics.
 
 ## [0.3.1] - 2026-12-01
