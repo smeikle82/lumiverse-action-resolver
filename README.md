@@ -11,11 +11,11 @@ Install or update from https://github.com/smeikle82/lumiverse-action-resolver in
 ## Workflow
 
 1. Submit a user message without generation (e.g. [Lumi Send-Button](https://github.com/smeikle82/lumi-sendbutton)), or use the latest AI message.
-2. Click **Resolve Actions**. Choose an existing connection profile in **Analysis & dice settings** and save.
-3. Click **Analyze actions**. Inspect candidates, odds, reasoning and context summary.
-4. Select actions and optionally change each effective success probability. Add a missed attempted action using **Add missed action**; it will be assessed against the same context.
-5. Click **Roll selected actions**. The backend rolls independently of the LLM and appends only the resolved actor, action and outcome to the originating message.
-6. Reopen the modal to inspect stored odds, rolls, individual reroll history, reroll or remove a resolution while the message remains latest. Start normal generation manually when ready.
+2. Click **Resolve Actions**. Open **Settings** to choose an existing connection profile and save (opens automatically if a profile is missing).
+3. In **Actions**, click **Analyze actions**. Inspect candidates, odds and reasoning; the **Context** tab shows the sources and any context warnings.
+4. Select actions and optionally adjust effective success probability with the slider or exact percentage input. Each card previews all four outcome probabilities with the saved exceptional frequency. Add a missed attempted action using **Add missed action**; it will be assessed against the same context.
+5. Click **Roll selected actions** in the fixed action footer. The backend rolls independently of the LLM and appends only the resolved actor, action and outcome to the originating message. The modal switches to **Results**.
+6. Use **Results** to inspect stored odds, rolls, individual reroll history, reroll or remove a resolution while the message remains latest. Start normal generation manually when ready.
 
 Analysis is read-only; rolls and explicit removal are the only normal transcript mutations. No automatic analysis or narrative generation. Resolution cards are collapsed by default and remain visible until their blocks are removed. The latest-message modal is the only place to manage outcomes. Legacy Phase 1 test fixtures can still be removed using a dedicated cleanup button.
 

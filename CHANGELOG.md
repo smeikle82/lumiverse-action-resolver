@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Modernize the resolver UI with a responsive wider modal, dedicated Actions/Results/Context/Settings workspaces, fixed roll controls, live four-tier probability previews, and refreshed inline cards.
+- Preserve the existing backend, settings, transcript schema, resolution safeguards, and permissions.
+
 - Discover explicit and reasonably inferred action attempts before filtering by resolution status and scene relevance.
 - Keep distinct meaningful unresolved objectives eligible even when related or dependent; favor grounded ambiguous candidates for user selection.
 - Recognize deliberate inaction and purposeful omissions as potential attempts when their relevance and objectives are grounded.
