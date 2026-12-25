@@ -6,15 +6,19 @@ const generations = new Map();
 const sessions = new Map();
 const receipts = new Map();
 const revisions = new Map();
+const structuralRevisions = new Map();
 const validId = v => typeof v === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(v);
 const bounded = (map, key, value, max = 256) => { map.set(key, value); if (map.size > max) map.delete(map.keys().next().value); };
 const revision = id => revisions.get(id) || 0;
+const structuralRevision = id => structuralRevisions.get(id) || 0;
 const bump = id => { if (id) bounded(revisions, id, revision(id)+1, 2048); };
 for (const event of ['MESSAGE_SENT','MESSAGE_EDITED','MESSAGE_DELETED','MESSAGE_SWIPED','SWIPE_EDITED','GENERATION_STARTED','GENERATION_ENDED','GENERATION_STOPPED']) {
   spindle.on(event, e => {
     const id = e?.chatId;
     if (!id) return;
     bump(id);
+    // Edits can be harmless duplicate notifications. Navigation/generation events cannot.
+    if (event !== 'MESSAGE_EDITED' && event !== 'SWIPE_EDITED') bounded(structuralRevisions,id,structuralRevision(id)+1,2048);
     if (event === 'GENERATION_STARTED') {
       const active = generations.get(id) || new Set();
       active.add(e.generationId || 'unknown'); generations.set(id,active);

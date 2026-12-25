@@ -188,7 +188,7 @@ function setupAnalysisUI(ctx,getCurrent,isCurrent,redraw){
     const request=pending;clearTimeout(pending.timer);pending=null;
     const c=getCurrent();if(!c||!isCurrent()||c.invalid){result=null;error='Message changed. Close and reopen the resolver.';redraw();return true;}
     if(p.confirmationRequired&&request.command==='roll'){confirmation={selections:request.selections,count:p.pendingCount};error=p.error;redraw();return true;}
-    if(!p.ok){error=p.error||'Request failed.';if(isWrite(p.command)){c.invalid=true;error+=(p.uncertain?' Check the stored message before retrying.':' Close and reopen the resolver.');}}
+    if(!p.ok){error=p.error||'Request failed.';if(p.staleSession){c.invalid=true;}else if(isWrite(p.command)){c.invalid=true;error+=(p.uncertain?' Check the stored message before retrying.':' Close and reopen the resolver.');}}
     else if(p.command==='settings'||p.command==='save_settings'){cfg={exceptionalFrequency:10,...p.settings};draft={...cfg};profiles=Array.isArray(p.profiles)?p.profiles:[];if(p.command==='settings')tab=profiles.some(x=>x.id===cfg.connectionId)?(c.data.records?.length?'results':'actions'):'settings';if(p.command==='save_settings'){notice='Settings saved.';tab=c.data.records?.length?'results':'actions';}}
     else if(isInference(p.command)){
       if(p.ticket)c.data={...c.data,ticket:p.ticket};
@@ -475,10 +475,15 @@ export function setup(ctx) {
       if(current&&!pending&&id===current.chatId){
         // The host may deliver our own MESSAGE_EDITED event after the RPC acknowledgement.
         const m=e?.message;
-        const sameAck=ev==='MESSAGE_EDITED' && m?.id===current.messageId && m.content===current.data?.content && (m.swipe_id??0)===current.data?.swipe;
-        const ownWrite=analysisUI.isWriting()&&['MESSAGE_EDITED','SWIPE_EDITED'].includes(ev);
-        const cleanupAck=['MESSAGE_EDITED','SWIPE_EDITED'].includes(ev)&&current.data?.cleanupIds?.includes(m?.id)&&typeof m?.content==='string'&&!/<\/?action_resolution\b/i.test(m.content);
-        if(!sameAck&&!ownWrite&&!cleanupAck){current.invalid=true;render('Chat changed. Close and reopen the resolver.');}
+        const edit=['MESSAGE_EDITED','SWIPE_EDITED'].includes(ev);
+        const targetChanged=m?.id===current.messageId&&(
+          (typeof m.content==='string'&&m.content!==current.data?.content)||
+          (Number.isInteger(m.swipe_id)&&m.swipe_id!==current.data?.swipe));
+        const ownWrite=analysisUI.isWriting()&&edit;
+        // An edit notification alone does not prove the target/context changed.
+        // The backend revalidates transcript evidence before further assessment;
+        // the roll entry also revalidates evidence, then requires strict write checks.
+        if(!ownWrite&&(!edit||targetChanged)){current.invalid=true;render('Chat changed. Close and reopen the resolver.');}
       }
       refresh();
     }));

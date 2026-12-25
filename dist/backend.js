@@ -77,9 +77,31 @@ function parseAssessment(raw) {
 async function loadAnalysisSettings(userId){return normalizeAnalysisSettings(await spindle.userStorage.getJson('analysis-settings.json',{fallback:ANALYSIS_DEFAULTS,userId}));}
 async function listAnalysisProfiles(userId){return (await spindle.connections.list(userId)).map(c=>({id:c.id,name:c.name,provider:c.provider,model:c.model}));}
 const cardFields=c=>({name:c.name,description:c.description||'',personality:c.personality||'',scenario:c.scenario||''});
+const recentAnalysisMessages=(messages,depth)=>[...messages].sort((a,b)=>(a.index_in_chat??0)-(b.index_in_chat??0)).slice(-depth);
+// Match the transcript inputs to assessment (including speaker/character and active swipe).
+// The target's full swipe array and dates are independently verified by snapshot().
+const analysisEvidence=(messages,depth)=>JSON.stringify(recentAnalysisMessages(messages,depth).map(m=>[
+  m.id,m.role,m.name??null,m.content,m.swipe_id??0,m.extra?.character_id??null,m.index_in_chat??null
+]));
+function staleAnalysis(message){
+  const e=new Error(message+' Close and reopen the resolver.');e.staleSession=true;throw e;
+}
+function validateAnalysisSession(saved,p,target,messages,rev,structural){
+  if(!saved)staleAnalysis('Resolver session is missing or was reset.');
+  if(Date.now()-saved.time>300000)staleAnalysis('Resolver session expired.');
+  if(saved.ticket!==p.ticket)staleAnalysis('Resolver session ticket is out of date.');
+  if(saved.snapshot!==snapshot(target))staleAnalysis('The target message or swipe changed.');
+  if(saved.evidence){
+    if(saved.evidence.structural!==structural)staleAnalysis('Chat activity changed since the assessment.');
+    if(saved.evidence.transcript!==analysisEvidence(messages,saved.evidence.depth))staleAnalysis('Recent messages used for assessment changed.');
+  }else if(saved.revision!==rev){
+    // Before the first assessment (or after a transcript write) no analysis evidence
+    // exists to safely distinguish a duplicate notification from a real change.
+    staleAnalysis('Chat changed since the resolver was opened or last saved.');
+  }
+}
 async function collectAnalysisContext(chat,messages,target,settings,userId) {
-  const ordered=[...messages].sort((a,b)=>(a.index_in_chat??0)-(b.index_in_chat??0));
-  const recent=ordered.slice(-settings.depth);
+  const recent=recentAnalysisMessages(messages,settings.depth);
   const warnings=[];
   let persona=await spindle.personas.getActive(userId);if(!persona)persona=await spindle.personas.getDefault(userId);
   const ids=[...new Set([chat.character_id,...(chat.metadata?.group===true&&Array.isArray(chat.metadata.character_ids)?chat.metadata.character_ids:[]),...recent.filter(m=>m.role==='assistant').map(m=>m.extra?.character_id)].filter(x=>typeof x==='string'&&x))];
@@ -115,9 +137,16 @@ async function handleAnalysisRequest(p,userId,frontendSessionId) {
     const settings=await loadAnalysisSettings(userId);if(!settings.connectionId)throw new Error('Select and save a connection profile first.');
     if(!await spindle.connections.get(settings.connectionId,userId))throw new Error('Saved connection profile no longer exists.');
     const chat=await spindle.chats.get(p.chatId,userId);if(!chat||chat.id!==p.chatId)throw new Error('Chat not found or inaccessible.');
-    ensureIdle(p.chatId);const rev=revision(p.chatId);
+    ensureIdle(p.chatId);const rev=revision(p.chatId),structural=structuralRevision(p.chatId);
     const messages=await spindle.chat.getMessages(p.chatId);const target=latestMessage(messages,p.messageId);const scope=JSON.stringify([userId,frontendSessionId||'',p.chatId,p.messageId]);
-    const saved=sessions.get(scope);if(!saved||saved.ticket!==p.ticket||saved.snapshot!==snapshot(target)||saved.revision!==rev||Date.now()-saved.time>300000)throw new Error('Message or swipe changed; reopen the resolver.');
+    ensureIdle(p.chatId);
+    if(revision(p.chatId)!==rev)staleAnalysis('Chat changed while reading the message.');
+    const saved=sessions.get(scope);
+    validateAnalysisSession(saved,p,target,messages,rev,structural);
+    // Previous candidates can have been assessed at a larger depth. Retain all
+    // their transcript evidence when accumulating manual additions.
+    const depth=p.command==='manual'?Math.max(settings.depth,saved.evidence?.depth||0):settings.depth;
+    const evidence={depth,transcript:analysisEvidence(messages,depth),structural};
     const existing=await readResolutionRecord(p.chatId,target,userId);
     if(!existing.owned)throw new Error('Remove the legacy fixture or unowned resolution before analyzing.');
     let manual=null;if(p.command==='manual'){if(!['actor','action'].every(k=>typeof p.manual?.[k]==='string'&&p.manual[k].trim()&&p.manual[k].length<=500))throw new Error('Enter an actor and action.');manual={actor:p.manual.actor.trim(),action:p.manual.action.trim()};if([...existing.records,...(saved.candidates||[])].some(a=>actionKey(a)===actionKey(manual)))throw new Error('That action already exists.');}
@@ -126,9 +155,15 @@ async function handleAnalysisRequest(p,userId,frontendSessionId) {
     const timer=setTimeout(()=>controller.abort(),settings.timeout*1000);let result;
     try{result=await spindle.generate.quiet({userId,connection_id:settings.connectionId,messages:[{role:'system',content:ANALYSIS_PROMPT+(manual?'\nThe user supplied a specific missed action. Apply the same grounding, resolution, relevance and probability criteria to ONLY that action in the target context; do not enumerate or return other actions. Return exactly one assessment if that action qualifies, or an empty list if it does not. Do not invent a replacement action.':'')},{role:'user',content:manual?JSON.stringify({context:JSON.parse(context.encoded),manualAction:manual}):context.encoded}],signal:controller.signal});}finally{clearTimeout(timer);}
     if(controller.signal.aborted)throw new Error('Analysis cancelled or timed out.');
-    const latest=await getLatest(p.chatId,p.messageId,userId);if(revision(p.chatId)!==rev||snapshot(latest)!==snapshot(target))throw new Error('Message or swipe changed during analysis. Reopen the resolver.');
-    let actions=parseAssessment(result?.content);if(manual){if(actions.length>1)throw new Error('Manual assessment returned more than one action.');actions=actions.map(a=>({...a,...manual}));}const already=new Set(existing.records.map(actionKey));actions=actions.filter(a=>!already.has(actionKey(a)));if(manual){const previous=saved.candidates||[];const keys=new Set(previous.map(actionKey));actions=[...previous,...actions.filter(a=>!keys.has(actionKey(a)))];if(actions.length>20)throw new Error('Maximum 20 pending candidates.');}freshSession(scope,latest,p.requestId,rev,actions);reply({ok:true,actions,context:context.summary,ticket:p.requestId,manualAdded:manual?actions.length>(saved.candidates||[]).length:undefined});
-  }catch(e){reply({ok:false,error:run?.controller.signal.aborted?'Analysis cancelled or timed out.':String(e?.message||e)});}finally{if(run&&analysisRunning.get(userKey)===run)analysisRunning.delete(userKey);if(lock)busy.delete(lock);}
+    // Re-authorize after inference as the previous getLatest() path did.
+    const latestChat=await spindle.chats.get(p.chatId,userId);
+    if(!latestChat||latestChat.id!==p.chatId)throw new Error('Chat not found or inaccessible.');
+    const latestMessages=await spindle.chat.getMessages(p.chatId),latest=latestMessage(latestMessages,p.messageId);
+    ensureIdle(p.chatId);
+    if(controller.signal.aborted)throw new Error('Analysis cancelled or timed out.');
+    if(revision(p.chatId)!==rev||snapshot(latest)!==snapshot(target)||analysisEvidence(latestMessages,depth)!==evidence.transcript)staleAnalysis('Message, swipe or recent context changed during analysis.');
+    let actions=parseAssessment(result?.content);if(manual){if(actions.length>1)throw new Error('Manual assessment returned more than one action.');actions=actions.map(a=>({...a,...manual}));}const already=new Set(existing.records.map(actionKey));actions=actions.filter(a=>!already.has(actionKey(a)));if(manual){const previous=saved.candidates||[];const keys=new Set(previous.map(actionKey));actions=[...previous,...actions.filter(a=>!keys.has(actionKey(a)))];if(actions.length>20)throw new Error('Maximum 20 pending candidates.');}freshSession(scope,latest,p.requestId,rev,actions,evidence);reply({ok:true,actions,context:context.summary,ticket:p.requestId,manualAdded:manual?actions.length>(saved.candidates||[]).length:undefined});
+  }catch(e){reply({ok:false,staleSession:!!e?.staleSession,error:run?.controller.signal.aborted?'Analysis cancelled or timed out.':String(e?.message||e)});}finally{if(run&&analysisRunning.get(userKey)===run)analysisRunning.delete(userKey);if(lock)busy.delete(lock);}
 }
 
 // Backend-only mechanics. Transcript is canonical for which outcomes exist.
@@ -174,8 +209,8 @@ function rewriteResolution(content,parts,records){
   if(parts.kind!=='real')throw new Error('Existing resolution is protected or a legacy test fixture. Remove the fixture first.');
   return records.length?content.slice(0,parts.start)+resolutionBlock(records)+content.slice(parts.end):parts.base;
 }
-function freshSession(scope,m,ticket,rev,candidates=[]){
-  bounded(sessions,scope,{ticket,snapshot:snapshot(m),revision:rev,time:Date.now(),candidates});
+function freshSession(scope,m,ticket,rev,candidates=[],evidence=null){
+  bounded(sessions,scope,{ticket,snapshot:snapshot(m),revision:rev,time:Date.now(),candidates,evidence});
 }
 function checkResolutionSession(saved,p,m,rev){
   if(!saved||saved.ticket!==p.ticket||saved.snapshot!==snapshot(m)||saved.revision!==rev||Date.now()-saved.time>300000)throw new Error('Message or swipe changed; close and reopen the resolver.');
@@ -198,7 +233,19 @@ async function handleRollOperation(p,userId,frontendSessionId,reply){
   if(busy.has(lock))throw new Error('Another resolver operation is running.');
   busy.add(lock);let staged=false,writing=false;
   try {
-    ensureIdle(p.chatId);const rev=revision(p.chatId),m=await getLatest(p.chatId,p.messageId,userId),saved=sessions.get(scope);
+    ensureIdle(p.chatId);const rev=revision(p.chatId),m=await getLatest(p.chatId,p.messageId,userId);
+    let saved=sessions.get(scope);
+    if(p.command==='roll'&&saved?.evidence){
+      // A late edit notice after the final assessment must not throw away the
+      // assessed candidates. Revalidate before entering the write operation.
+      const messages=await spindle.chat.getMessages(p.chatId);
+      ensureIdle(p.chatId);
+      if(revision(p.chatId)!==rev||snapshot(latestMessage(messages,m.id))!==snapshot(m))throw new Error('Chat changed while reading.');
+      validateAnalysisSession(saved,p,m,messages,rev,structuralRevision(p.chatId));
+      // Do not update the shared session yet. All subsequent write/staging
+      // checks still require this exact revision; confirmation revalidates.
+      saved={...saved,revision:rev};
+    }
     checkResolutionSession(saved,p,m,rev);if(revision(p.chatId)!==rev)throw new Error('Chat changed while reading.');
     const state=await readResolutionRecord(p.chatId,m,userId);
     if(!state.owned)throw new Error('Existing resolution is protected. Remove the legacy test fixture or edit the unowned block manually.');
@@ -245,7 +292,7 @@ async function handleRollOperation(p,userId,frontendSessionId,reply){
     freshSession(scope,actual,p.requestId,revision(p.chatId),candidates);
     const result={ok:true,state:{...describe(actual,p.requestId),block:records.length?'resolved':'none',records,cleanupIds:cleanup.cleanedIds},actions:candidates,warning,cleaned:cleanup.removed};
     bounded(rollReceipts,key,result,32);reply(result);
-  }catch(e){sessions.delete(scope);const result={ok:false,uncertain:writing||staged,error:String(e?.message||e)};if(staged||writing)bounded(rollReceipts,key,result,32);reply(result);}
+  }catch(e){sessions.delete(scope);const result={ok:false,uncertain:writing||staged,staleSession:!!e?.staleSession,error:String(e?.message||e)};if(staged||writing)bounded(rollReceipts,key,result,32);reply(result);}
   finally{busy.delete(lock);}
 }
 const rollReceipts=new Map();
@@ -307,15 +354,19 @@ const generations = new Map();
 const sessions = new Map();
 const receipts = new Map();
 const revisions = new Map();
+const structuralRevisions = new Map();
 const validId = v => typeof v === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(v);
 const bounded = (map, key, value, max = 256) => { map.set(key, value); if (map.size > max) map.delete(map.keys().next().value); };
 const revision = id => revisions.get(id) || 0;
+const structuralRevision = id => structuralRevisions.get(id) || 0;
 const bump = id => { if (id) bounded(revisions, id, revision(id)+1, 2048); };
 for (const event of ['MESSAGE_SENT','MESSAGE_EDITED','MESSAGE_DELETED','MESSAGE_SWIPED','SWIPE_EDITED','GENERATION_STARTED','GENERATION_ENDED','GENERATION_STOPPED']) {
   spindle.on(event, e => {
     const id = e?.chatId;
     if (!id) return;
     bump(id);
+    // Edits can be harmless duplicate notifications. Navigation/generation events cannot.
+    if (event !== 'MESSAGE_EDITED' && event !== 'SWIPE_EDITED') bounded(structuralRevisions,id,structuralRevision(id)+1,2048);
     if (event === 'GENERATION_STARTED') {
       const active = generations.get(id) || new Set();
       active.add(e.generationId || 'unknown'); generations.set(id,active);

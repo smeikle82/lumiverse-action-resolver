@@ -5,3 +5,20 @@ function harness(){const events=new Map(),sent=[],injected=[],removed=[];let bac
 const initial={actor:'A',role:'assistant',swipe:0,content:'Narrative',block:'none',ticket:'req1'};
 test('button is manual, reads latest message and moves with message progression',()=>{const h=harness();assert.equal(h.sent.length,0);h.click();assert.equal(h.sent[0].command,'inspect');h.reply({ok:true,state:initial});assert.equal(h.find('Insert test A'),undefined);h.modal().dismiss();h.switch('c','m2');assert.equal(h.removed.length,1);assert.equal(h.injected.length,2);h.cleanup();assert.equal(h.removed.length,2);});
 test('generation disables button, chat switch prevents writes',()=>{const h=harness();h.events.get('GENERATION_STARTED')({chatId:'c',generationId:'g'});h.click();assert.equal(h.sent.length,0);h.events.get('GENERATION_ENDED')({chatId:'c',generationId:'g'});h.click();h.reply({ok:true,state:initial});h.switch('d','x');assert.ok(h.find('Message changed. Close and reopen the resolver.')||h.find('Message or chat changed. Close and reopen the resolver.'));assert.equal(h.sent.length,1);h.cleanup();});
+
+test('unrelated and duplicate edit events no longer invalidate the open resolver',()=>{
+  const h=harness();h.click();h.reply({ok:true,state:initial});
+  for(const [event,payload] of [
+    ['MESSAGE_EDITED',{chatId:'c',message:{id:'older',content:'Updated old message'}}],
+    ['SWIPE_EDITED',{chatId:'c',message:{id:'m',content:'Narrative',swipe_id:0}}],
+    ['MESSAGE_EDITED',{chatId:'c',messageId:'m'}]
+  ]){
+    h.events.get(event)(payload);
+    assert.equal(h.find('Chat changed. Close and reopen the resolver.'),undefined);
+    assert.equal(h.find('Message changed. Close and reopen the resolver.'),undefined);
+  }
+  // A known real target edit is still rejected immediately.
+  h.events.get('MESSAGE_EDITED')({chatId:'c',message:{id:'m',content:'Changed',swipe_id:0}});
+  assert.ok(h.find('Chat changed. Close and reopen the resolver.'));
+  h.cleanup();
+});

@@ -104,7 +104,7 @@ function setupAnalysisUI(ctx,getCurrent,isCurrent,redraw){
     const request=pending;clearTimeout(pending.timer);pending=null;
     const c=getCurrent();if(!c||!isCurrent()||c.invalid){result=null;error='Message changed. Close and reopen the resolver.';redraw();return true;}
     if(p.confirmationRequired&&request.command==='roll'){confirmation={selections:request.selections,count:p.pendingCount};error=p.error;redraw();return true;}
-    if(!p.ok){error=p.error||'Request failed.';if(isWrite(p.command)){c.invalid=true;error+=(p.uncertain?' Check the stored message before retrying.':' Close and reopen the resolver.');}}
+    if(!p.ok){error=p.error||'Request failed.';if(p.staleSession){c.invalid=true;}else if(isWrite(p.command)){c.invalid=true;error+=(p.uncertain?' Check the stored message before retrying.':' Close and reopen the resolver.');}}
     else if(p.command==='settings'||p.command==='save_settings'){cfg={exceptionalFrequency:10,...p.settings};draft={...cfg};profiles=Array.isArray(p.profiles)?p.profiles:[];if(p.command==='settings')tab=profiles.some(x=>x.id===cfg.connectionId)?(c.data.records?.length?'results':'actions'):'settings';if(p.command==='save_settings'){notice='Settings saved.';tab=c.data.records?.length?'results':'actions';}}
     else if(isInference(p.command)){
       if(p.ticket)c.data={...c.data,ticket:p.ticket};

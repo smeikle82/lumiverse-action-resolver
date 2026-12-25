@@ -13,7 +13,7 @@ Install or update from https://github.com/smeikle82/lumiverse-action-resolver in
 1. Submit a user message without generation (e.g. [Lumi Send-Button](https://github.com/smeikle82/lumi-sendbutton)), or use the latest AI message.
 2. Click **Resolve Actions**. Open **Settings** to choose an existing connection profile and save (opens automatically if a profile is missing).
 3. In **Actions**, click **Analyze actions**. Inspect candidates, odds and reasoning; the **Context** tab shows the sources and any context warnings.
-4. Select actions and optionally adjust effective success probability with the slider or exact percentage input. Each card previews all four outcome probabilities with the saved exceptional frequency. Add a missed attempted action using **Add missed action**; it will be assessed against the same context.
+4. Select actions and optionally adjust effective success probability with the slider or exact percentage input. Each card previews all four outcome probabilities with the saved exceptional frequency. Add a missed attempted action using **Add missed action**; it will be assessed against the same context. You can assess multiple missed actions consecutively in the same resolver session; prior selections and probability overrides are retained. Genuine edits or swipe changes still require reopening.
 5. Click **Roll selected actions** in the fixed action footer. The backend rolls independently of the LLM and appends only the resolved actor, action and outcome to the originating message. The modal switches to **Results**.
 6. Use **Results** to inspect stored odds, rolls, individual reroll history, reroll or remove a resolution while the message remains latest. Start normal generation manually when ready.
 

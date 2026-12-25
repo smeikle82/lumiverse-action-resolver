@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Allow consecutive missed-action assessments to continue across harmless edit notifications after revalidating the target and recent transcript evidence. Preserve candidate selections and odds, distinguish stale-session causes, and revalidate before rolling while retaining strict in-flight write guards.
+
 - Modernize the resolver UI with a responsive wider modal, dedicated Actions/Results/Context/Settings workspaces, fixed roll controls, live four-tier probability previews, and refreshed inline cards.
 - Preserve the existing backend, settings, transcript schema, resolution safeguards, and permissions.
 

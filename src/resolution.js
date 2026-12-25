@@ -41,8 +41,8 @@ function rewriteResolution(content,parts,records){
   if(parts.kind!=='real')throw new Error('Existing resolution is protected or a legacy test fixture. Remove the fixture first.');
   return records.length?content.slice(0,parts.start)+resolutionBlock(records)+content.slice(parts.end):parts.base;
 }
-function freshSession(scope,m,ticket,rev,candidates=[]){
-  bounded(sessions,scope,{ticket,snapshot:snapshot(m),revision:rev,time:Date.now(),candidates});
+function freshSession(scope,m,ticket,rev,candidates=[],evidence=null){
+  bounded(sessions,scope,{ticket,snapshot:snapshot(m),revision:rev,time:Date.now(),candidates,evidence});
 }
 function checkResolutionSession(saved,p,m,rev){
   if(!saved||saved.ticket!==p.ticket||saved.snapshot!==snapshot(m)||saved.revision!==rev||Date.now()-saved.time>300000)throw new Error('Message or swipe changed; close and reopen the resolver.');
@@ -65,7 +65,19 @@ async function handleRollOperation(p,userId,frontendSessionId,reply){
   if(busy.has(lock))throw new Error('Another resolver operation is running.');
   busy.add(lock);let staged=false,writing=false;
   try {
-    ensureIdle(p.chatId);const rev=revision(p.chatId),m=await getLatest(p.chatId,p.messageId,userId),saved=sessions.get(scope);
+    ensureIdle(p.chatId);const rev=revision(p.chatId),m=await getLatest(p.chatId,p.messageId,userId);
+    let saved=sessions.get(scope);
+    if(p.command==='roll'&&saved?.evidence){
+      // A late edit notice after the final assessment must not throw away the
+      // assessed candidates. Revalidate before entering the write operation.
+      const messages=await spindle.chat.getMessages(p.chatId);
+      ensureIdle(p.chatId);
+      if(revision(p.chatId)!==rev||snapshot(latestMessage(messages,m.id))!==snapshot(m))throw new Error('Chat changed while reading.');
+      validateAnalysisSession(saved,p,m,messages,rev,structuralRevision(p.chatId));
+      // Do not update the shared session yet. All subsequent write/staging
+      // checks still require this exact revision; confirmation revalidates.
+      saved={...saved,revision:rev};
+    }
     checkResolutionSession(saved,p,m,rev);if(revision(p.chatId)!==rev)throw new Error('Chat changed while reading.');
     const state=await readResolutionRecord(p.chatId,m,userId);
     if(!state.owned)throw new Error('Existing resolution is protected. Remove the legacy test fixture or edit the unowned block manually.');
@@ -112,7 +124,7 @@ async function handleRollOperation(p,userId,frontendSessionId,reply){
     freshSession(scope,actual,p.requestId,revision(p.chatId),candidates);
     const result={ok:true,state:{...describe(actual,p.requestId),block:records.length?'resolved':'none',records,cleanupIds:cleanup.cleanedIds},actions:candidates,warning,cleaned:cleanup.removed};
     bounded(rollReceipts,key,result,32);reply(result);
-  }catch(e){sessions.delete(scope);const result={ok:false,uncertain:writing||staged,error:String(e?.message||e)};if(staged||writing)bounded(rollReceipts,key,result,32);reply(result);}
+  }catch(e){sessions.delete(scope);const result={ok:false,uncertain:writing||staged,staleSession:!!e?.staleSession,error:String(e?.message||e)};if(staged||writing)bounded(rollReceipts,key,result,32);reply(result);}
   finally{busy.delete(lock);}
 }
 const rollReceipts=new Map();
